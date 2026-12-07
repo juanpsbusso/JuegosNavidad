@@ -1,6 +1,13 @@
 // api/game.js
 const rooms = global.rooms || (global.rooms = {});
 
+const DEFAULT_CHARACTERS = [
+  "Papá Noel", "Lionel Messi", "El Chavo del 8", "Homero Simpson",
+  "Gokú", "Darth Vader", "Harry Potter", "Shrek", "Diego Maradona",
+  "Batman", "El Grinch", "Mafalda", "Charly García", "Spider-Man",
+  "La Abuela", "Un Rey Mago", "Frida Kahlo", "Bob Esponja"
+];
+
 export default function handler(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
@@ -25,34 +32,35 @@ export default function handler(req, res) {
 
     if (action === "CREATE_ROOM") {
       rooms[code] = {
-        mode: body.mode || "desvirtuada", // 'desvirtuada' | 'quien_personaje' | 'quien_numero'
+        mode: body.mode || "desvirtuada", // 'desvirtuada' | 'char_free' | 'char_prompt' | 'number_forehead'
         status: "lobby",
         round: 0,
+        hostId: null,
         players: {},
         playersOrder: [],
-        chains: {},
-        secretCards: {},
-        assignments: {},
+        chains: {},          // Juego 1: Dibuja y Desvirtúa
+        charSubmissions: {}, // Juego 2 y 3: { pid: { creatorName, prompt, image } }
+        assignedChars: {},   // Juego 3: { pid: "Messi" }
+        revealIndex: 0,
+        revealStep: 0,
+        revealAnswerShown: false,
+        numberSubmissions: {}, // Juego 4: { creatorId: "42" }
+        numberAssignments: {}, // Juego 4: { holderId: "42" }
         updatedAt: Date.now()
       };
       return res.status(200).json(rooms[code]);
     }
 
-    // Si la instancia serverless es nueva y la TV manda su snapshot completo, lo restauramos
     if (action === "SYNC_FROM_TV" && body.state) {
       rooms[code] = { ...body.state, updatedAt: Date.now() };
       return res.status(200).json(rooms[code]);
     }
 
     if (!rooms[code]) {
-      return res.status(404).json({ error: "Instancia reiniciada, reintentando..." });
+      return res.status(404).json({ error: "Sala no encontrada" });
     }
 
     const game = rooms[code];
-
-    if (action === "SET_MODE") {
-      game.mode = body.mode;
-    }
 
     if (action === "JOIN") {
       const { playerId, name } = body;
@@ -60,13 +68,24 @@ export default function handler(req, res) {
       if (!game.playersOrder.includes(playerId)) {
         game.playersOrder.push(playerId);
       }
+      // El primer jugador conectado se convierte en el Control Remoto VIP
+      if (!game.hostId || !game.players[game.hostId]) {
+        game.hostId = playerId;
+      }
+    }
+
+    if (action === "SET_MODE") {
+      game.mode = body.mode;
     }
 
     if (action === "START_GAME") {
       game.mode = body.mode || game.mode;
+      game.revealIndex = 0;
+      game.revealStep = 0;
+      game.revealAnswerShown = false;
 
       if (game.mode === "desvirtuada") {
-        const { prompts } = body;
+        const prompts = body.prompts || [];
         const shuffled = [...prompts].sort(() => Math.random() - 0.5);
         game.chains = {};
         game.playersOrder.forEach((pid, idx) => {
@@ -77,12 +96,22 @@ export default function handler(req, res) {
         });
         game.round = 1;
         game.status = "playing";
-      } else {
-        // Modo ¿Quién Soy? (Personaje o Número)
-        game.secretCards = {};
-        game.assignments = {};
-        game.round = 1;
-        game.status = "creating_secret";
+      } else if (game.mode === "char_free") {
+        game.charSubmissions = {};
+        game.status = "char_drawing";
+      } else if (game.mode === "char_prompt") {
+        game.charSubmissions = {};
+        game.assignedChars = {};
+        const pool = (body.characters && body.characters.length > 0) ? body.characters : DEFAULT_CHARACTERS;
+        const shuffledChars = [...pool].sort(() => Math.random() - 0.5);
+        game.playersOrder.forEach((pid, idx) => {
+          game.assignedChars[pid] = shuffledChars[idx % shuffledChars.length];
+        });
+        game.status = "char_drawing";
+      } else if (game.mode === "number_forehead") {
+        game.numberSubmissions = {};
+        game.numberAssignments = {};
+        game.status = "number_writing";
       }
     }
 
@@ -101,32 +130,78 @@ export default function handler(req, res) {
       });
 
       if (doneCount === total) {
-        if (game.round < total) game.round++;
-        else game.status = "reveal";
+        if (game.round < total) {
+          game.round++;
+        } else {
+          game.status = "reveal";
+          game.revealIndex = 0;
+          game.revealStep = 0;
+        }
       }
     }
 
-    if (action === "FORCE_NEXT") {
-      if (game.mode === "desvirtuada") {
-        if (game.round < game.playersOrder.length) game.round++;
-        else game.status = "reveal";
-      } else {
-        assignSecretCardsRandomly(game);
-      }
-    }
-
-    // JUEGO 2: ¿Quién Soy? (Personaje o Número)
-    if (action === "SUBMIT_SECRET") {
-      const { playerId, label, image } = body;
-      game.secretCards[playerId] = {
+    // JUEGO 2 y 3: Adivinar el Personaje Dibujado
+    if (action === "SUBMIT_CHARACTER") {
+      const { playerId, prompt, image } = body;
+      game.charSubmissions[playerId] = {
         creatorId: playerId,
         creatorName: game.players[playerId]?.name || "Familiar",
-        label,
+        prompt,
         image
       };
 
-      if (Object.keys(game.secretCards).length >= game.playersOrder.length) {
-        assignSecretCardsRandomly(game);
+      if (Object.keys(game.charSubmissions).length >= game.playersOrder.length) {
+        game.status = "char_guessing";
+        game.revealIndex = 0;
+        game.revealAnswerShown = false;
+      }
+    }
+
+    // JUEGO 4: Adivinar el Número en la Frente
+    if (action === "SUBMIT_NUMBER") {
+      const { playerId, numberValue } = body;
+      game.numberSubmissions[playerId] = numberValue;
+
+      if (Object.keys(game.numberSubmissions).length >= game.playersOrder.length) {
+        assignNumbersDerangement(game);
+      }
+    }
+
+    // CONTROLES REMOTOS DEL ANFITRIÓN (VIP)
+    if (action === "FORCE_NEXT") {
+      if (game.status === "playing") {
+        if (game.round < game.playersOrder.length) {
+          game.round++;
+        } else {
+          game.status = "reveal";
+          game.revealIndex = 0;
+          game.revealStep = 0;
+        }
+      } else if (game.status === "char_drawing") {
+        game.status = "char_guessing";
+        game.revealIndex = 0;
+        game.revealAnswerShown = false;
+      } else if (game.status === "number_writing") {
+        assignNumbersDerangement(game);
+      }
+    }
+
+    if (action === "TV_REVEAL_NEXT") {
+      if (game.status === "reveal") {
+        if (game.revealStep < game.playersOrder.length) {
+          game.revealStep++;
+        } else if (game.revealIndex + 1 < game.playersOrder.length) {
+          game.revealIndex++;
+          game.revealStep = 0;
+        }
+      } else if (game.status === "char_guessing") {
+        const totalCards = Object.keys(game.charSubmissions).length;
+        if (!game.revealAnswerShown) {
+          game.revealAnswerShown = true;
+        } else if (game.revealIndex + 1 < totalCards) {
+          game.revealIndex++;
+          game.revealAnswerShown = false;
+        }
       }
     }
 
@@ -134,8 +209,13 @@ export default function handler(req, res) {
       game.status = "lobby";
       game.round = 0;
       game.chains = {};
-      game.secretCards = {};
-      game.assignments = {};
+      game.charSubmissions = {};
+      game.assignedChars = {};
+      game.numberSubmissions = {};
+      game.numberAssignments = {};
+      game.revealIndex = 0;
+      game.revealStep = 0;
+      game.revealAnswerShown = false;
     }
 
     game.updatedAt = Date.now();
@@ -143,12 +223,12 @@ export default function handler(req, res) {
   }
 }
 
-function assignSecretCardsRandomly(game) {
-  const creators = Object.keys(game.secretCards);
+function assignNumbersDerangement(game) {
+  const creators = Object.keys(game.numberSubmissions);
   if (creators.length === 0) return;
 
   if (creators.length === 1) {
-    game.assignments[creators[0]] = creators[0];
+    game.numberAssignments[creators[0]] = game.numberSubmissions[creators[0]];
   } else {
     let receivers = [...creators];
     let valid = false;
@@ -162,8 +242,8 @@ function assignSecretCardsRandomly(game) {
       receivers = creators.map((_, i) => creators[(i + 1) % creators.length]);
     }
     creators.forEach((cid, i) => {
-      game.assignments[receivers[i]] = cid;
+      game.numberAssignments[receivers[i]] = game.numberSubmissions[cid];
     });
   }
-  game.status = "secret_playing";
+  game.status = "number_forehead_active";
 }
