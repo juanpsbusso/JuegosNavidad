@@ -14,7 +14,6 @@ body {
 .view.active { display: block; }
 .hidden { display: none !important; }
 
-/* En celular maximizamos el ancho disponible */
 .phone-view {
   padding: 8px;
   max-width: 100%;
@@ -87,7 +86,7 @@ input[type="text"], select {
 
 .prompt-banner { background: #fef3c7; border: 2px solid #f59e0b; padding: 8px 10px; border-radius: 10px; font-size: 1.05rem; }
 .prompt-banner strong { display: block; font-size: 1.2rem; margin-top: 2px; }
-.secret-input-box input { border-color: #1d4ed8; background: #eff6ff; font-weight: 700; text-align: center; }
+.secret-input-box input { border-color: #1d4ed8; background: #eff6ff; font-weight: 700; text-align: center; font-size: 1.3rem; }
 
 .canvas-wrapper {
   width: 100%;
@@ -140,7 +139,7 @@ input[type="text"], select {
 .color-btn.active { border: 3px solid #000; transform: scale(1.15); }
 #brush-size { width: 65px; }
 
-#phone-incoming-img, #phone-assigned-img {
+#phone-incoming-img {
   width: 100%;
   max-width: 360px;
   background: white;
@@ -150,6 +149,39 @@ input[type="text"], select {
   display: block;
 }
 
-.assigned-big-text { font-size: 1.6rem !important; color: #b91c1c; }
-.hint-card { font-size: 0.95rem; color: #475569; background: #fff; padding: 10px; border-radius: 10px; }
+/* Tarjetas de los demás jugadores en ¿Quién Soy? */
+.others-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.other-player-card {
+  background: #fff;
+  border: 2px solid #cbd5e1;
+  border-radius: 12px;
+  padding: 10px;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+}
+
+.other-player-card .who-is {
+  font-size: 0.95rem;
+  color: #475569;
+  margin-bottom: 4px;
+}
+
+.other-player-card .secret-label {
+  font-size: 1.3rem;
+  font-weight: 800;
+  color: #b91c1c;
+  margin-bottom: 6px;
+}
+
+.other-player-card img {
+  width: 100%;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+}
+
 .big-msg { font-size: 1.3rem; background: white; padding: 20px; border-radius: 16px; }
