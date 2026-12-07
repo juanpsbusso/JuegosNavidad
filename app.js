@@ -1,4 +1,4 @@
-// 1. BANCO DE PROMPTS INICIALES (Se guardan en localStorage junto con los que agregues)
+// 1. BANCO DE PROMPTS INICIALES
 const DEFAULT_PROMPTS = [
   // Navidad Cristiana
   { cat: "cristiana", text: "Los Tres Reyes Magos siguiendo una estrella fugaz en el desierto" },
@@ -23,20 +23,12 @@ const DEFAULT_PROMPTS = [
 ];
 
 let promptsPool = JSON.parse(localStorage.getItem("navidad_prompts")) || [...DEFAULT_PROMPTS];
-let peer = null;
 let roomCode = null;
 let playerId = null;
 let playerName = null;
-let hostConn = null; // Conexión desde el celular hacia la TV
-
-// Estado del juego almacenado directamente en la memoria de la TV
-const gameState = {
-  status: "lobby",
-  round: 0,
-  players: {},      // { playerId: { name, conn } }
-  playersOrder: [], // [ playerId1, playerId2, ... ]
-  chains: {}        // { ownerId: { 0: {type, authorName, content}, 1: ... } }
-};
+let pollInterval = null;
+let lastUpdatedAt = 0;
+let cachedState = null;
 
 // Autocompletar código si entró escaneando el QR
 const urlParams = new URLSearchParams(window.location.search);
@@ -54,67 +46,73 @@ function generateRoomCode() {
   return Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join("");
 }
 
+async function apiPost(code, payload) {
+  const res = await fetch(`/api/game?room=${code}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  if (!res.ok) throw new Error("Error de servidor");
+  return res.json();
+}
+
 // ==========================================
-// MODO TELEVISOR (HOST EN MEMORIA)
+// MODO TELEVISOR (ANFITRIÓN)
 // ==========================================
-document.getElementById("btn-create-tv").addEventListener("click", () => {
+document.getElementById("btn-create-tv").addEventListener("click", async () => {
   roomCode = generateRoomCode();
   showView("view-tv");
   document.getElementById("tv-room-code").textContent = roomCode;
   renderPromptsList();
 
-  // Crear nodo PeerJS con prefijo único para evitar colisiones
-  peer = new Peer(`NAVIDAD-FAMILIA-${roomCode}`);
-
-  peer.on("open", () => {
+  try {
+    cachedState = await apiPost(roomCode, { action: "CREATE_ROOM" });
     document.getElementById("tv-status-text").textContent = "Sala lista - Esperando celulares";
+
     const joinUrl = `${window.location.origin}${window.location.pathname}?room=${roomCode}`;
+    document.getElementById("qrcode").innerHTML = "";
     new QRCode(document.getElementById("qrcode"), { text: joinUrl, width: 180, height: 180 });
-  });
 
-  peer.on("error", err => {
-    alert("Error de conexión P2P: " + err.type + ". Recargá la página.");
-  });
-
-  // Cuando un celular se conecta a la TV
-  peer.on("connection", conn => {
-    conn.on("data", data => handleTVMessage(conn, data));
-    conn.on("close", () => {
-      // Opcional: manejar desconexiones
-    });
-  });
+    // Consultar actualizaciones cada 1.2 segundos
+    pollInterval = setInterval(pollTVState, 1200);
+  } catch (err) {
+    alert("No se pudo crear la sala. Revisá que exista la carpeta /api/game.js en Vercel.");
+  }
 });
 
-function handleTVMessage(conn, data) {
-  if (data.type === "JOIN") {
-    const pid = data.playerId;
-    gameState.players[pid] = { name: data.name, conn };
-    if (!gameState.playersOrder.includes(pid)) {
-      gameState.playersOrder.push(pid);
-    }
-    updateTVLobbyPlayers();
-    // Enviar estado actual al celular recién conectado
-    sendStateToPlayer(pid);
-  }
+async function pollTVState() {
+  try {
+    const res = await fetch(`/api/game?room=${roomCode}`);
+    if (!res.ok) return;
+    const state = await res.json();
+    if (state.updatedAt === lastUpdatedAt) return;
+    lastUpdatedAt = state.updatedAt;
+    cachedState = state;
 
-  if (data.type === "SUBMIT_STEP") {
-    const { chainOwnerId, round, stepData } = data;
-    if (!gameState.chains[chainOwnerId]) gameState.chains[chainOwnerId] = {};
-    gameState.chains[chainOwnerId][round] = stepData;
-    evaluateTVRoundProgress();
+    if (state.status === "lobby") {
+      updateTVLobbyPlayers(state);
+    } else if (state.status === "playing") {
+      evaluateTVRoundProgress(state);
+    } else if (state.status === "reveal") {
+      if (document.getElementById("tv-reveal").classList.contains("hidden")) {
+        showTVReveal();
+      }
+    }
+  } catch (e) {
+    // Reintenta en el próximo ciclo silenciosamente
   }
 }
 
-function updateTVLobbyPlayers() {
+function updateTVLobbyPlayers(state) {
   const list = document.getElementById("tv-player-list");
   list.innerHTML = "";
-  gameState.playersOrder.forEach(pid => {
+  state.playersOrder.forEach(pid => {
     const li = document.createElement("li");
-    li.textContent = `🎅 ${gameState.players[pid].name}`;
+    li.textContent = `🎅 ${state.players[pid].name}`;
     list.appendChild(li);
   });
-  document.getElementById("player-count").textContent = gameState.playersOrder.length;
-  document.getElementById("btn-start-game").disabled = gameState.playersOrder.length < 2;
+  document.getElementById("player-count").textContent = state.playersOrder.length;
+  document.getElementById("btn-start-game").disabled = state.playersOrder.length < 2;
 }
 
 // Gestión de frases en localStorage
@@ -147,103 +145,44 @@ document.getElementById("btn-add-prompt").addEventListener("click", () => {
 });
 
 // Iniciar Partida
-document.getElementById("btn-start-game").addEventListener("click", () => {
-  const shuffledPrompts = [...promptsPool].sort(() => Math.random() - 0.5);
-  gameState.chains = {};
-
-  gameState.playersOrder.forEach((pid, idx) => {
-    const promptObj = shuffledPrompts[idx % shuffledPrompts.length];
-    gameState.chains[pid] = {
-      0: {
-        type: "text",
-        authorName: "Consigna Inicial",
-        content: promptObj.text
-      }
-    };
-  });
-
-  gameState.round = 1;
-  gameState.status = "playing";
-
+document.getElementById("btn-start-game").addEventListener("click", async () => {
+  cachedState = await apiPost(roomCode, { action: "START_GAME", prompts: promptsPool });
+  lastUpdatedAt = cachedState.updatedAt;
   document.getElementById("tv-lobby").classList.add("hidden");
   document.getElementById("tv-playing").classList.remove("hidden");
-
-  broadcastStateToAll();
-  evaluateTVRoundProgress();
+  evaluateTVRoundProgress(cachedState);
 });
 
-function broadcastStateToAll() {
-  gameState.playersOrder.forEach(pid => sendStateToPlayer(pid));
-}
-
-function sendStateToPlayer(pid) {
-  const player = gameState.players[pid];
-  if (!player || !player.conn || !player.conn.open) return;
-
-  if (gameState.status !== "playing") {
-    player.conn.send({ type: "STATE_UPDATE", status: gameState.status });
-    return;
-  }
-
-  const order = gameState.playersOrder;
-  const myIdx = order.indexOf(pid);
-  const chainOwnerIdx = (myIdx - (gameState.round - 1) + order.length) % order.length;
-  const activeChainOwnerId = order[chainOwnerIdx];
-  const chain = gameState.chains[activeChainOwnerId];
-  const alreadySubmitted = chain[gameState.round] !== undefined;
-  const prevStep = chain[gameState.round - 1];
-
-  player.conn.send({
-    type: "STATE_UPDATE",
-    status: "playing",
-    round: gameState.round,
-    activeChainOwnerId,
-    alreadySubmitted,
-    prevStep
-  });
-}
-
-function evaluateTVRoundProgress() {
-  const totalPlayers = gameState.playersOrder.length;
-  const isDrawingRound = gameState.round % 2 === 1;
+function evaluateTVRoundProgress(state) {
+  const totalPlayers = state.playersOrder.length;
+  const isDrawingRound = state.round % 2 === 1;
   document.getElementById("tv-round-title").textContent =
-    `Ronda ${gameState.round} de ${totalPlayers}: ${isDrawingRound ? "✏️ ¡A Dibujar!" : "🤔 ¿Qué es este dibujo?"}`;
+    `Ronda ${state.round} de ${totalPlayers}: ${isDrawingRound ? "✏️ ¡A Dibujar!" : "🤔 ¿Qué es este dibujo?"}`;
 
   const grid = document.getElementById("tv-progress-grid");
   grid.innerHTML = "";
-  let completedCount = 0;
 
-  gameState.playersOrder.forEach((pid, idx) => {
-    const chainOwnerIdx = (idx - (gameState.round - 1) + totalPlayers) % totalPlayers;
-    const chainOwnerId = gameState.playersOrder[chainOwnerIdx];
-    const stepDone = gameState.chains[chainOwnerId]?.[gameState.round] !== undefined;
-
-    if (stepDone) completedCount++;
+  state.playersOrder.forEach((pid, idx) => {
+    const chainOwnerIdx = (idx - (state.round - 1) + totalPlayers) % totalPlayers;
+    const chainOwnerId = state.playersOrder[chainOwnerIdx];
+    const stepDone = state.chains[chainOwnerId]?.[state.round] !== undefined;
 
     const card = document.createElement("div");
     card.className = `player-status-card ${stepDone ? "done" : ""}`;
-    card.innerHTML = `<strong>${gameState.players[pid].name}</strong><br>${stepDone ? "✅ Listo" : "⏳ Pensando..."}`;
+    card.innerHTML = `<strong>${state.players[pid].name}</strong><br>${stepDone ? "✅ Listo" : "⏳ Pensando..."}`;
     grid.appendChild(card);
   });
-
-  if (completedCount === totalPlayers) {
-    advanceRoundOrReveal();
-  }
 }
 
-function advanceRoundOrReveal() {
-  if (gameState.round < gameState.playersOrder.length) {
-    gameState.round++;
-    broadcastStateToAll();
-    evaluateTVRoundProgress();
-  } else {
-    gameState.status = "reveal";
-    broadcastStateToAll();
+document.getElementById("btn-force-next").addEventListener("click", async () => {
+  cachedState = await apiPost(roomCode, { action: "FORCE_NEXT" });
+  lastUpdatedAt = cachedState.updatedAt;
+  if (cachedState.status === "reveal") {
     showTVReveal();
+  } else {
+    evaluateTVRoundProgress(cachedState);
   }
-}
-
-document.getElementById("btn-force-next").addEventListener("click", advanceRoundOrReveal);
+});
 
 // Revelación paso a paso en la TV
 let revealChainIdx = 0;
@@ -258,14 +197,14 @@ function showTVReveal() {
 }
 
 function renderRevealStep() {
-  const ownerId = gameState.playersOrder[revealChainIdx];
-  const ownerName = gameState.players[ownerId].name;
+  const ownerId = cachedState.playersOrder[revealChainIdx];
+  const ownerName = cachedState.players[ownerId].name;
   document.getElementById("reveal-owner-title").textContent = `Historia #${revealChainIdx + 1} (Empezó con ${ownerName})`;
 
   const timeline = document.getElementById("reveal-timeline");
   if (revealStepIdx === 0) timeline.innerHTML = "";
 
-  const stepData = gameState.chains[ownerId][revealStepIdx];
+  const stepData = cachedState.chains[ownerId][revealStepIdx];
   if (stepData) {
     const div = document.createElement("div");
     div.className = "timeline-step";
@@ -276,9 +215,9 @@ function renderRevealStep() {
     timeline.appendChild(div);
   }
 
-  if (revealStepIdx >= gameState.playersOrder.length) {
+  if (revealStepIdx >= cachedState.playersOrder.length) {
     document.getElementById("btn-reveal-step").classList.add("hidden");
-    if (revealChainIdx + 1 < gameState.playersOrder.length) {
+    if (revealChainIdx + 1 < cachedState.playersOrder.length) {
       document.getElementById("btn-next-chain").classList.remove("hidden");
     }
   }
@@ -298,47 +237,42 @@ document.getElementById("btn-next-chain").addEventListener("click", () => {
 });
 
 // ==========================================
-// MODO CELULAR (CLIENTE P2P)
+// MODO CELULAR (CLIENTE)
 // ==========================================
 let currentPhoneRound = 0;
 let currentChainOwnerId = null;
+let renderedTurnKey = "";
 
-document.getElementById("btn-join-phone").addEventListener("click", () => {
+document.getElementById("btn-join-phone").addEventListener("click", async () => {
   roomCode = document.getElementById("input-room-code").value.trim().toUpperCase();
   playerName = document.getElementById("input-player-name").value.trim();
   if (roomCode.length !== 4 || !playerName) return alert("Completá el código de 4 letras y tu nombre.");
 
-  // Recuperar o crear ID persistente por si se bloquea el celu
   playerId = localStorage.getItem("navidad_pid") || ("p_" + Math.random().toString(36).substring(2, 9));
   localStorage.setItem("navidad_pid", playerId);
 
-  showView("view-phone");
-  document.getElementById("phone-player-name").textContent = playerName;
-  document.getElementById("phone-wait-msg").textContent = "Conectando con la tele...";
+  try {
+    const state = await apiPost(roomCode, { action: "JOIN", playerId, name: playerName });
+    showView("view-phone");
+    document.getElementById("phone-player-name").textContent = playerName;
+    handlePhoneStateUpdate(state);
 
-  peer = new Peer();
-  peer.on("open", () => {
-    hostConn = peer.connect(`NAVIDAD-FAMILIA-${roomCode}`, { reliable: true });
-
-    hostConn.on("open", () => {
-      hostConn.send({ type: "JOIN", playerId, name: playerName });
-    });
-
-    hostConn.on("data", data => {
-      if (data.type === "STATE_UPDATE") handlePhoneStateUpdate(data);
-    });
-
-    hostConn.on("close", () => {
-      setPhonePanel("phone-wait");
-      document.getElementById("phone-wait-msg").textContent = "Se cortó la conexión con la tele. Recargá la página para volver a entrar.";
-    });
-  });
-
-  peer.on("error", () => {
-    alert("No se encontró la sala en la tele. Revisá el código de 4 letras.");
-    showView("view-home");
-  });
+    pollInterval = setInterval(pollPhoneState, 1200);
+  } catch (err) {
+    alert("No se encontró esa sala en la tele. Revisá el código de 4 letras.");
+  }
 });
+
+async function pollPhoneState() {
+  try {
+    const res = await fetch(`/api/game?room=${roomCode}`);
+    if (!res.ok) return;
+    const state = await res.json();
+    if (state.updatedAt === lastUpdatedAt) return;
+    lastUpdatedAt = state.updatedAt;
+    handlePhoneStateUpdate(state);
+  } catch (e) {}
+}
 
 function handlePhoneStateUpdate(state) {
   if (state.status === "lobby") {
@@ -354,22 +288,34 @@ function handlePhoneStateUpdate(state) {
   }
 
   if (state.status === "playing") {
+    const order = state.playersOrder;
+    const myIdx = order.indexOf(playerId);
+    const chainOwnerIdx = (myIdx - (state.round - 1) + order.length) % order.length;
+    currentChainOwnerId = order[chainOwnerIdx];
     currentPhoneRound = state.round;
-    currentChainOwnerId = state.activeChainOwnerId;
 
-    if (state.alreadySubmitted) {
+    const chain = state.chains[currentChainOwnerId];
+    const alreadySubmitted = chain?.[state.round] !== undefined;
+
+    if (alreadySubmitted) {
       setPhonePanel("phone-wait");
       document.getElementById("phone-wait-msg").textContent = "✅ ¡Enviado! Esperando al resto de la familia...";
       return;
     }
 
-    if (currentPhoneRound % 2 === 1) {
+    // Evitar borrar el canvas mientras el jugador está dibujando
+    const turnKey = `${state.round}_${currentChainOwnerId}`;
+    if (renderedTurnKey === turnKey) return;
+    renderedTurnKey = turnKey;
+
+    const prevStep = chain[state.round - 1];
+    if (state.round % 2 === 1) {
       setPhonePanel("phone-draw");
-      document.getElementById("phone-draw-prompt").textContent = state.prevStep.content;
+      document.getElementById("phone-draw-prompt").textContent = prevStep.content;
       clearCanvas();
     } else {
       setPhonePanel("phone-guess");
-      document.getElementById("phone-incoming-img").src = state.prevStep.content;
+      document.getElementById("phone-incoming-img").src = prevStep.content;
       document.getElementById("phone-guess-input").value = "";
     }
   }
@@ -433,27 +379,33 @@ document.querySelectorAll(".color-btn").forEach(btn => {
 
 document.getElementById("btn-clear-canvas").addEventListener("click", clearCanvas);
 
-document.getElementById("btn-submit-drawing").addEventListener("click", () => {
+document.getElementById("btn-submit-drawing").addEventListener("click", async () => {
   const dataUrl = canvas.toDataURL("image/jpeg", 0.6);
-  hostConn.send({
-    type: "SUBMIT_STEP",
+  setPhonePanel("phone-wait");
+  document.getElementById("phone-wait-msg").textContent = "Enviando dibujo...";
+
+  const state = await apiPost(roomCode, {
+    action: "SUBMIT_STEP",
     chainOwnerId: currentChainOwnerId,
     round: currentPhoneRound,
     stepData: { type: "image", authorName: playerName, content: dataUrl }
   });
-  setPhonePanel("phone-wait");
-  document.getElementById("phone-wait-msg").textContent = "✅ ¡Dibujo enviado! Esperando al resto...";
+  lastUpdatedAt = state.updatedAt;
+  handlePhoneStateUpdate(state);
 });
 
-document.getElementById("btn-submit-guess").addEventListener("click", () => {
+document.getElementById("btn-submit-guess").addEventListener("click", async () => {
   const guess = document.getElementById("phone-guess-input").value.trim();
   if (!guess) return alert("Escribí qué creés que es el dibujo.");
-  hostConn.send({
-    type: "SUBMIT_STEP",
+  setPhonePanel("phone-wait");
+  document.getElementById("phone-wait-msg").textContent = "Enviando respuesta...";
+
+  const state = await apiPost(roomCode, {
+    action: "SUBMIT_STEP",
     chainOwnerId: currentChainOwnerId,
     round: currentPhoneRound,
     stepData: { type: "text", authorName: playerName, content: guess }
   });
-  setPhonePanel("phone-wait");
-  document.getElementById("phone-wait-msg").textContent = "✅ ¡Respuesta enviada! Esperando al resto...";
+  lastUpdatedAt = state.updatedAt;
+  handlePhoneStateUpdate(state);
 });
