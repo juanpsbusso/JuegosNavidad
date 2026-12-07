@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Navidad Desvirtuada - Juego en Familia</title>
+  <title>Juegos Navideños en Familia</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
 
   <!-- 1. PANTALLA DE SELECCIÓN DE ROL -->
   <section id="view-home" class="view active">
-    <h1>🎄 Navidad Desvirtuada</h1>
+    <h1>🎄 Juegos de Navidad</h1>
     <p class="subtitle">Elegí cómo vas a usar este dispositivo:</p>
     <div class="role-buttons">
       <button id="btn-create-tv" class="btn primary big">📺 Abrir en la TELE (Anfitrión)</button>
@@ -30,7 +30,17 @@
       <div id="tv-status-text">Iniciando sala...</div>
     </header>
 
+    <!-- Lobby TV -->
     <div id="tv-lobby" class="tv-panel">
+      <div class="mode-selector-bar">
+        <label for="tv-game-mode">🎮 Elegí el juego:</label>
+        <select id="tv-game-mode">
+          <option value="desvirtuada">✏️ Dibuja y Desvirtúa (Teléfono descompuesto)</option>
+          <option value="personaje">🎭 Adiviná el Personaje (Dibujo + Nombre)</option>
+          <option value="numero">🔢 Adiviná el Número (Dibujo + Número)</option>
+        </select>
+      </div>
+
       <div class="lobby-grid">
         <div class="qr-card">
           <div id="qrcode"></div>
@@ -43,7 +53,7 @@
           <button id="btn-start-game" class="btn primary big" disabled>¡Empezar Partida!</button>
         </div>
 
-        <div class="prompts-card">
+        <div class="prompts-card" id="tv-prompts-panel">
           <h2>📝 Frases para Dibujar</h2>
           <div class="add-prompt-form">
             <select id="new-prompt-cat">
@@ -54,59 +64,98 @@
             <input type="text" id="new-prompt-text" placeholder="Ej: El abuelo cortando el pan dulce..." />
             <button id="btn-add-prompt" class="btn secondary">+ Agregar frase</button>
           </div>
-          <p class="hint">Frases guardadas en este navegador: <strong id="prompt-total-count">0</strong></p>
+          <p class="hint">Frases guardadas: <strong id="prompt-total-count">0</strong></p>
           <ul id="custom-prompts-list"></ul>
         </div>
       </div>
     </div>
 
+    <!-- Progreso de Ronda TV -->
     <div id="tv-playing" class="tv-panel hidden">
       <h2 id="tv-round-title">Ronda 1</h2>
-      <p class="subtitle">Mirá tu celular y seguí las instrucciones</p>
+      <p class="subtitle" id="tv-round-subtitle">Mirá tu celular y seguí las instrucciones</p>
       <div id="tv-progress-grid" class="progress-grid"></div>
       <button id="btn-force-next" class="btn secondary">Forzar Siguiente Paso ⏭️</button>
     </div>
 
+    <!-- Revelación Final: Dibuja y Desvirtúa -->
     <div id="tv-reveal" class="tv-panel hidden">
       <h2 id="reveal-owner-title">Cadena de...</h2>
       <div id="reveal-timeline" class="timeline"></div>
       <div class="reveal-controls">
         <button id="btn-reveal-step" class="btn primary big">Mostrar Siguiente Paso ➡️</button>
         <button id="btn-next-chain" class="btn secondary big hidden">Siguiente Historia 📖</button>
+        <button id="btn-back-lobby-1" class="btn small hidden">Volver al Lobby 🔄</button>
       </div>
+    </div>
+
+    <!-- Pantalla Final en TV: Adivinar Número o Personaje -->
+    <div id="tv-secret-active" class="tv-panel hidden">
+      <h2 id="tv-secret-heading">🎭 ¡Adivinen qué les tocó!</h2>
+      <p class="subtitle">Cada uno tiene en su celular el dibujo que hizo otro familiar (sin saber cuál es). Hagan preguntas por turnos hasta adivinar.</p>
+      <div id="tv-secret-players" class="progress-grid"></div>
+      <div class="reveal-controls">
+        <button id="btn-reveal-all-secrets" class="btn primary big">👀 Revelar Todos en Pantalla</button>
+        <button id="btn-back-lobby-2" class="btn secondary big">Volver al Lobby 🔄</button>
+      </div>
+      <div id="tv-secret-gallery" class="timeline hidden"></div>
     </div>
   </section>
 
   <!-- 3. VISTA DE CELULAR -->
-  <section id="view-phone" class="view">
+  <section id="view-phone" class="view phone-view">
     <div id="phone-wait" class="phone-panel">
       <h2>¡Hola, <span id="phone-player-name"></span>!</h2>
       <p class="big-msg" id="phone-wait-msg">Conectando con la tele...</p>
     </div>
 
-    <div id="phone-draw" class="phone-panel hidden">
-      <div class="prompt-banner">
-        <span>Dibujá esto:</span>
+    <!-- Mando: Dibujar (Usado en ambos juegos) -->
+    <div id="phone-draw" class="phone-panel full-canvas-panel hidden">
+      <div class="prompt-banner" id="phone-draw-banner">
+        <span id="phone-draw-label">Dibujá esto:</span>
         <strong id="phone-draw-prompt">...</strong>
       </div>
-      <div class="canvas-wrapper">
-        <canvas id="draw-canvas" width="340" height="340"></canvas>
+
+      <!-- Input extra solo cuando toca crear Número o Personaje -->
+      <div id="phone-secret-input-box" class="secret-input-box hidden">
+        <input type="text" id="phone-secret-text" placeholder="Escribí acá..." maxlength="40" />
       </div>
+
+      <div class="canvas-wrapper">
+        <canvas id="draw-canvas" width="400" height="400"></canvas>
+      </div>
+
       <div class="tools-bar">
+        <label class="color-picker-label" title="Elegir cualquier color">
+          🎨 <input type="color" id="full-color-picker" value="#111111" />
+        </label>
         <button class="color-btn active" data-color="#111111" style="background:#111111"></button>
         <button class="color-btn" data-color="#d62828" style="background:#d62828"></button>
-        <button class="color-btn" data-color="#2a9d8f" style="background:#2a9d8f"></button>
-        <button class="color-btn" data-color="#e9c46a" style="background:#e9c46a"></button>
-        <button id="btn-clear-canvas" class="btn small">🗑️ Borrar</button>
+        <button class="color-btn" data-color="#15803d" style="background:#15803d"></button>
+        <button class="color-btn" data-color="#1d4ed8" style="background:#1d4ed8"></button>
+        <button class="color-btn" data-color="#eab308" style="background:#eab308"></button>
+        <input type="range" id="brush-size" min="2" max="18" value="6" title="Grosor" />
+        <button id="btn-clear-canvas" class="btn small">🗑️</button>
       </div>
-      <button id="btn-submit-drawing" class="btn primary big">Enviar Dibujo ✅</button>
+      <button id="btn-submit-drawing" class="btn primary big">Enviar ✅</button>
     </div>
 
+    <!-- Mando: Adivinar qué es el dibujo (Juego 1) -->
     <div id="phone-guess" class="phone-panel hidden">
       <p class="prompt-banner">¿Qué dibujó tu familiar?</p>
       <img id="phone-incoming-img" alt="Dibujo a adivinar" />
       <input type="text" id="phone-guess-input" placeholder="Escribí lo que ves..." />
       <button id="btn-submit-guess" class="btn primary big">Enviar Frase ✅</button>
+    </div>
+
+    <!-- Mando: Ver tarjeta asignada (Juego 2: Número o Personaje) -->
+    <div id="phone-secret-card" class="phone-panel hidden">
+      <div class="prompt-banner">
+        <span id="phone-assigned-header">Te tocó adivinar esto:</span>
+        <strong id="phone-assigned-label" class="assigned-big-text">...</strong>
+      </div>
+      <img id="phone-assigned-img" alt="Dibujo asignado" />
+      <p class="hint-card">No le muestres tu pantalla a los demás. Hacé preguntas por turnos para descubrir qué te tocó.</p>
     </div>
   </section>
 
