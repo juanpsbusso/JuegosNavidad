@@ -36,8 +36,8 @@
         <label for="tv-game-mode">🎮 Elegí el juego:</label>
         <select id="tv-game-mode">
           <option value="desvirtuada">✏️ Dibuja y Desvirtúa (Teléfono descompuesto)</option>
-          <option value="personaje">🎭 Adiviná el Personaje (Dibujo + Nombre)</option>
-          <option value="numero">🔢 Adiviná el Número (Dibujo + Número)</option>
+          <option value="quien_personaje">🎭 ¿Quién Soy? — Con Personajes</option>
+          <option value="quien_numero">🔢 ¿Qué Número Soy? — Con Números</option>
         </select>
       </div>
 
@@ -89,13 +89,13 @@
       </div>
     </div>
 
-    <!-- Pantalla Final en TV: Adivinar Número o Personaje -->
+    <!-- Pantalla Final en TV: ¿Quién Soy? / ¿Qué Número Soy? -->
     <div id="tv-secret-active" class="tv-panel hidden">
-      <h2 id="tv-secret-heading">🎭 ¡Adivinen qué les tocó!</h2>
-      <p class="subtitle">Cada uno tiene en su celular el dibujo que hizo otro familiar (sin saber cuál es). Hagan preguntas por turnos hasta adivinar.</p>
+      <h2 id="tv-secret-heading">🎭 ¡Hagan preguntas por turnos para adivinar!</h2>
+      <p class="subtitle">Cada uno ve en su celular los personajes/números de los demás (menos el suyo). Cuando todos adivinen, revelen la pantalla.</p>
       <div id="tv-secret-players" class="progress-grid"></div>
       <div class="reveal-controls">
-        <button id="btn-reveal-all-secrets" class="btn primary big">👀 Revelar Todos en Pantalla</button>
+        <button id="btn-reveal-all-secrets" class="btn primary big">👀 Revelar Todos en la Tele</button>
         <button id="btn-back-lobby-2" class="btn secondary big">Volver al Lobby 🔄</button>
       </div>
       <div id="tv-secret-gallery" class="timeline hidden"></div>
@@ -116,9 +116,9 @@
         <strong id="phone-draw-prompt">...</strong>
       </div>
 
-      <!-- Input extra solo cuando toca crear Número o Personaje -->
+      <!-- Input corto para Personaje o Número -->
       <div id="phone-secret-input-box" class="secret-input-box hidden">
-        <input type="text" id="phone-secret-text" placeholder="Escribí acá..." maxlength="40" />
+        <input type="text" id="phone-secret-text" placeholder="Ej: Messi" maxlength="25" />
       </div>
 
       <div class="canvas-wrapper">
@@ -148,14 +148,13 @@
       <button id="btn-submit-guess" class="btn primary big">Enviar Frase ✅</button>
     </div>
 
-    <!-- Mando: Ver tarjeta asignada (Juego 2: Número o Personaje) -->
+    <!-- Mando: Ver qué le tocó a los DEMÁS (Juego 2: ¿Quién Soy?) -->
     <div id="phone-secret-card" class="phone-panel hidden">
       <div class="prompt-banner">
-        <span id="phone-assigned-header">Te tocó adivinar esto:</span>
-        <strong id="phone-assigned-label" class="assigned-big-text">...</strong>
+        <span>🙈 ¡El tuyo es secreto!</span>
+        <strong>Esto le tocó a los demás:</strong>
       </div>
-      <img id="phone-assigned-img" alt="Dibujo asignado" />
-      <p class="hint-card">No le muestres tu pantalla a los demás. Hacé preguntas por turnos para descubrir qué te tocó.</p>
+      <div id="phone-others-list" class="others-cards-grid"></div>
     </div>
   </section>
 
