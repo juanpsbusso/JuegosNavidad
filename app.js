@@ -70,13 +70,13 @@ document.getElementById("btn-create-tv").addEventListener("click", async () => {
     document.getElementById("tv-status-text").textContent = "Sala lista - Esperando celulares";
 
     const joinUrl = `${window.location.origin}${window.location.pathname}?room=${roomCode}`;
-    document.getElementById("qrcode").innerHTML = "";
-    new QRCode(document.getElementById("qrcode"), { text: joinUrl, width: 180, height: 180 });
+    const qrContainer = document.getElementById("qrcode");
+    qrContainer.innerHTML = `<img src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(joinUrl)}" alt="QR Sala ${roomCode}" style="border-radius:12px; display:block; margin:0 auto;" />`;
 
     // Consultar actualizaciones cada 1.2 segundos
     pollInterval = setInterval(pollTVState, 1200);
   } catch (err) {
-    alert("No se pudo crear la sala. Revisá que exista la carpeta /api/game.js en Vercel.");
+    alert("No se pudo crear la sala. Revisá que exista el archivo api/game.js en Vercel.");
   }
 });
 
