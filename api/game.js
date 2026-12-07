@@ -5,7 +5,7 @@ export default function handler(req, res) {
   res.setHeader("Access-Control-Allow-Origin", "*");
   res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
   res.setHeader("Access-Control-Allow-Headers", "Content-Type");
-  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
 
   if (req.method === "OPTIONS") return res.status(200).end();
 
@@ -25,23 +25,7 @@ export default function handler(req, res) {
 
     if (action === "CREATE_ROOM") {
       rooms[code] = {
-        mode: body.mode || "desvirtuada", // 'desvirtuada' | 'numero' | 'personaje'
-        status: "lobby",
-        round: 0,
-        players: {},
-        playersOrder: [],
-        chains: {},       // Para Navidad Desvirtuada
-        secretCards: {},  // Para Adivinar Número / Personaje: { creatorId: { label, image, creatorName } }
-        assignments: {},  // { holderId: creatorId }
-        updatedAt: Date.now()
-      };
-      return res.status(200).json(rooms[code]);
-    }
-
-    // Si Vercel recicló la instancia serverless, recrear estructura básica para no cortar la partida
-    if (!rooms[code]) {
-      rooms[code] = {
-        mode: body.mode || "desvirtuada",
+        mode: body.mode || "desvirtuada", // 'desvirtuada' | 'quien_personaje' | 'quien_numero'
         status: "lobby",
         round: 0,
         players: {},
@@ -51,6 +35,17 @@ export default function handler(req, res) {
         assignments: {},
         updatedAt: Date.now()
       };
+      return res.status(200).json(rooms[code]);
+    }
+
+    // Si la instancia serverless es nueva y la TV manda su snapshot completo, lo restauramos
+    if (action === "SYNC_FROM_TV" && body.state) {
+      rooms[code] = { ...body.state, updatedAt: Date.now() };
+      return res.status(200).json(rooms[code]);
+    }
+
+    if (!rooms[code]) {
+      return res.status(404).json({ error: "Instancia reiniciada, reintentando..." });
     }
 
     const game = rooms[code];
@@ -83,7 +78,7 @@ export default function handler(req, res) {
         game.round = 1;
         game.status = "playing";
       } else {
-        // Modo 'numero' o 'personaje': todos crean su carta secreta en ronda 1
+        // Modo ¿Quién Soy? (Personaje o Número)
         game.secretCards = {};
         game.assignments = {};
         game.round = 1;
@@ -91,7 +86,7 @@ export default function handler(req, res) {
       }
     }
 
-    // JUEGO 1: Navidad Desvirtuada
+    // JUEGO 1: Dibuja y Desvirtúa
     if (action === "SUBMIT_STEP") {
       const { chainOwnerId, round, stepData } = body;
       if (!game.chains[chainOwnerId]) game.chains[chainOwnerId] = {};
@@ -106,11 +101,8 @@ export default function handler(req, res) {
       });
 
       if (doneCount === total) {
-        if (game.round < total) {
-          game.round++;
-        } else {
-          game.status = "reveal";
-        }
+        if (game.round < total) game.round++;
+        else game.status = "reveal";
       }
     }
 
@@ -123,7 +115,7 @@ export default function handler(req, res) {
       }
     }
 
-    // JUEGO 2: Adivinar Número o Personaje
+    // JUEGO 2: ¿Quién Soy? (Personaje o Número)
     if (action === "SUBMIT_SECRET") {
       const { playerId, label, image } = body;
       game.secretCards[playerId] = {
@@ -133,7 +125,6 @@ export default function handler(req, res) {
         image
       };
 
-      // Si todos enviaron su carta secreta, repartir aleatoriamente (derangement: nadie recibe la suya)
       if (Object.keys(game.secretCards).length >= game.playersOrder.length) {
         assignSecretCardsRandomly(game);
       }
@@ -159,7 +150,6 @@ function assignSecretCardsRandomly(game) {
   if (creators.length === 1) {
     game.assignments[creators[0]] = creators[0];
   } else {
-    // Mezclar hasta que a nadie le toque su propia tarjeta
     let receivers = [...creators];
     let valid = false;
     let attempts = 0;
@@ -169,7 +159,6 @@ function assignSecretCardsRandomly(game) {
       attempts++;
     }
     if (!valid) {
-      // Fallback: desplazamiento circular de 1 posición
       receivers = creators.map((_, i) => creators[(i + 1) % creators.length]);
     }
     creators.forEach((cid, i) => {
