@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Navidad Desvirtuada - Juego en Familia</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <!-- PeerJS para conexión directa TV <-> Celulares sin servidor propio -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</head>
+<body>
+
+  <!-- 1. PANTALLA DE SELECCIÓN DE ROL -->
+  <section id="view-home" class="view active">
+    <h1>🎄 Navidad Desvirtuada</h1>
+    <p class="subtitle">Elegí cómo vas a usar este dispositivo:</p>
+    <div class="role-buttons">
+      <button id="btn-create-tv" class="btn primary big">📺 Abrir en la TELE (Anfitrión)</button>
+      <div class="divider">o</div>
+      <div class="join-box">
+        <input type="text" id="input-room-code" placeholder="CÓDIGO (4 letras)" maxlength="4" />
+        <input type="text" id="input-player-name" placeholder="Tu nombre" maxlength="15" />
+        <button id="btn-join-phone" class="btn secondary big">📱 Entrar con el CELULAR</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. VISTA DE TELEVISOR -->
+  <section id="view-tv" class="view">
+    <header class="tv-header">
+      <div class="room-badge">SALA: <strong id="tv-room-code">----</strong></div>
+      <div id="tv-status-text">Iniciando sala...</div>
+    </header>
+
+    <div id="tv-lobby" class="tv-panel">
+      <div class="lobby-grid">
+        <div class="qr-card">
+          <div id="qrcode"></div>
+          <p>Escaneá con la cámara o entrá con el código</p>
+        </div>
+
+        <div class="players-card">
+          <h2>Jugadores conectados (<span id="player-count">0</span>)</h2>
+          <ul id="tv-player-list"></ul>
+          <button id="btn-start-game" class="btn primary big" disabled>¡Empezar Partida!</button>
+        </div>
+
+        <div class="prompts-card">
+          <h2>📝 Frases para Dibujar</h2>
+          <div class="add-prompt-form">
+            <select id="new-prompt-cat">
+              <option value="cristiana">Navidad Cristiana</option>
+              <option value="comida">Comidas Navideñas</option>
+              <option value="general">Navidad General</option>
+            </select>
+            <input type="text" id="new-prompt-text" placeholder="Ej: El abuelo cortando el pan dulce..." />
+            <button id="btn-add-prompt" class="btn secondary">+ Agregar frase</button>
+          </div>
+          <p class="hint">Frases guardadas en este navegador: <strong id="prompt-total-count">0</strong></p>
+          <ul id="custom-prompts-list"></ul>
+        </div>
+      </div>
+    </div>
+
+    <div id="tv-playing" class="tv-panel hidden">
+      <h2 id="tv-round-title">Ronda 1</h2>
+      <p class="subtitle">Mirá tu celular y seguí las instrucciones</p>
+      <div id="tv-progress-grid" class="progress-grid"></div>
+      <button id="btn-force-next" class="btn secondary">Forzar Siguiente Paso ⏭️</button>
+    </div>
+
+    <div id="tv-reveal" class="tv-panel hidden">
+      <h2 id="reveal-owner-title">Cadena de...</h2>
+      <div id="reveal-timeline" class="timeline"></div>
+      <div class="reveal-controls">
+        <button id="btn-reveal-step" class="btn primary big">Mostrar Siguiente Paso ➡️</button>
+        <button id="btn-next-chain" class="btn secondary big hidden">Siguiente Historia 📖</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. VISTA DE CELULAR -->
+  <section id="view-phone" class="view">
+    <div id="phone-wait" class="phone-panel">
+      <h2>¡Hola, <span id="phone-player-name"></span>!</h2>
+      <p class="big-msg" id="phone-wait-msg">Conectando con la tele...</p>
+    </div>
+
+    <div id="phone-draw" class="phone-panel hidden">
+      <div class="prompt-banner">
+        <span>Dibujá esto:</span>
+        <strong id="phone-draw-prompt">...</strong>
+      </div>
+      <div class="canvas-wrapper">
+        <canvas id="draw-canvas" width="340" height="340"></canvas>
+      </div>
+      <div class="tools-bar">
+        <button class="color-btn active" data-color="#111111" style="background:#111111"></button>
+        <button class="color-btn" data-color="#d62828" style="background:#d62828"></button>
+        <button class="color-btn" data-color="#2a9d8f" style="background:#2a9d8f"></button>
+        <button class="color-btn" data-color="#e9c46a" style="background:#e9c46a"></button>
+        <button id="btn-clear-canvas" class="btn small">🗑️ Borrar</button>
+      </div>
+      <button id="btn-submit-drawing" class="btn primary big">Enviar Dibujo ✅</button>
+    </div>
+
+    <div id="phone-guess" class="phone-panel hidden">
+      <p class="prompt-banner">¿Qué dibujó tu familiar?</p>
+      <img id="phone-incoming-img" alt="Dibujo a adivinar" />
+      <input type="text" id="phone-guess-input" placeholder="Escribí lo que ves..." />
+      <button id="btn-submit-guess" class="btn primary big">Enviar Frase ✅</button>
+    </div>
+  </section>
+
+  <script src="app.js"></script>
+</body>
+</html>
