@@ -52,8 +52,23 @@ async function apiPost(code, payload) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload)
   });
-  if (!res.ok) throw new Error("Error de servidor");
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`HTTP ${res.status}: ${errText}`);
+  }
   return res.json();
+}
+
+// Comprime el dibujo a 280x280 JPEG 0.5 (~8 KB) para que nunca falle el envío en móviles
+function getCompressedDrawingDataUrl() {
+  const offscreen = document.createElement("canvas");
+  offscreen.width = 280;
+  offscreen.height = 280;
+  const octx = offscreen.getContext("2d");
+  octx.fillStyle = "#ffffff";
+  octx.fillRect(0, 0, 280, 280);
+  octx.drawImage(canvas, 0, 0, 280, 280);
+  return offscreen.toDataURL("image/jpeg", 0.5);
 }
 
 // ==========================================
@@ -65,18 +80,29 @@ document.getElementById("btn-create-tv").addEventListener("click", async () => {
   document.getElementById("tv-room-code").textContent = roomCode;
   renderPromptsList();
 
+  const initialMode = document.getElementById("tv-game-mode").value;
+
   try {
-    cachedState = await apiPost(roomCode, { action: "CREATE_ROOM" });
+    cachedState = await apiPost(roomCode, { action: "CREATE_ROOM", mode: initialMode });
     document.getElementById("tv-status-text").textContent = "Sala lista - Esperando celulares";
 
     const joinUrl = `${window.location.origin}${window.location.pathname}?room=${roomCode}`;
     const qrContainer = document.getElementById("qrcode");
     qrContainer.innerHTML = `<img src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(joinUrl)}" alt="QR Sala ${roomCode}" style="border-radius:12px; display:block; margin:0 auto;" />`;
 
-    // Consultar actualizaciones cada 1.2 segundos
     pollInterval = setInterval(pollTVState, 1200);
   } catch (err) {
-    alert("No se pudo crear la sala. Revisá que exista el archivo api/game.js en Vercel.");
+    alert("No se pudo crear la sala: " + err.message);
+  }
+});
+
+// Cambiar modo de juego desde la TV
+document.getElementById("tv-game-mode").addEventListener("change", async e => {
+  const mode = e.target.value;
+  document.getElementById("tv-prompts-panel").classList.toggle("hidden", mode !== "desvirtuada");
+  if (roomCode) {
+    cachedState = await apiPost(roomCode, { action: "SET_MODE", mode });
+    lastUpdatedAt = cachedState.updatedAt;
   }
 });
 
@@ -90,17 +116,29 @@ async function pollTVState() {
     cachedState = state;
 
     if (state.status === "lobby") {
+      showTVSubpanel("tv-lobby");
       updateTVLobbyPlayers(state);
     } else if (state.status === "playing") {
+      showTVSubpanel("tv-playing");
       evaluateTVRoundProgress(state);
+    } else if (state.status === "creating_secret") {
+      showTVSubpanel("tv-playing");
+      evaluateTVSecretCreation(state);
     } else if (state.status === "reveal") {
       if (document.getElementById("tv-reveal").classList.contains("hidden")) {
         showTVReveal();
       }
+    } else if (state.status === "secret_playing") {
+      showTVSubpanel("tv-secret-active");
+      renderTVSecretPlaying(state);
     }
-  } catch (e) {
-    // Reintenta en el próximo ciclo silenciosamente
-  }
+  } catch (e) {}
+}
+
+function showTVSubpanel(panelId) {
+  ["tv-lobby", "tv-playing", "tv-reveal", "tv-secret-active"].forEach(id => {
+    document.getElementById(id).classList.toggle("hidden", id !== panelId);
+  });
 }
 
 function updateTVLobbyPlayers(state) {
@@ -144,13 +182,18 @@ document.getElementById("btn-add-prompt").addEventListener("click", () => {
   renderPromptsList();
 });
 
-// Iniciar Partida
+// Iniciar Partida (Juego 1 o Juego 2)
 document.getElementById("btn-start-game").addEventListener("click", async () => {
-  cachedState = await apiPost(roomCode, { action: "START_GAME", prompts: promptsPool });
+  const mode = document.getElementById("tv-game-mode").value;
+  cachedState = await apiPost(roomCode, { action: "START_GAME", mode, prompts: promptsPool });
   lastUpdatedAt = cachedState.updatedAt;
-  document.getElementById("tv-lobby").classList.add("hidden");
-  document.getElementById("tv-playing").classList.remove("hidden");
-  evaluateTVRoundProgress(cachedState);
+
+  showTVSubpanel("tv-playing");
+  if (mode === "desvirtuada") {
+    evaluateTVRoundProgress(cachedState);
+  } else {
+    evaluateTVSecretCreation(cachedState);
+  }
 });
 
 function evaluateTVRoundProgress(state) {
@@ -174,25 +217,90 @@ function evaluateTVRoundProgress(state) {
   });
 }
 
+function evaluateTVSecretCreation(state) {
+  const label = state.mode === "numero" ? "un número" : "un personaje";
+  document.getElementById("tv-round-title").textContent = `✍️ Escribí y dibujá ${label} secreto`;
+
+  const grid = document.getElementById("tv-progress-grid");
+  grid.innerHTML = "";
+
+  state.playersOrder.forEach(pid => {
+    const done = state.secretCards?.[pid] !== undefined;
+    const card = document.createElement("div");
+    card.className = `player-status-card ${done ? "done" : ""}`;
+    card.innerHTML = `<strong>${state.players[pid].name}</strong><br>${done ? "✅ Enviado" : "🎨 Dibujando..."}`;
+    grid.appendChild(card);
+  });
+}
+
+function renderTVSecretPlaying(state) {
+  document.getElementById("tv-secret-heading").textContent =
+    state.mode === "numero" ? "🔢 ¡Adivinen su Número!" : "🎭 ¡Adivinen su Personaje!";
+  document.getElementById("tv-secret-gallery").classList.add("hidden");
+
+  const grid = document.getElementById("tv-secret-players");
+  grid.innerHTML = "";
+  state.playersOrder.forEach(pid => {
+    const card = document.createElement("div");
+    card.className = "player-status-card done";
+    card.innerHTML = `<strong>${state.players[pid].name}</strong><br>📱 Tiene su tarjeta secreta`;
+    grid.appendChild(card);
+  });
+}
+
+document.getElementById("btn-reveal-all-secrets").addEventListener("click", () => {
+  const gallery = document.getElementById("tv-secret-gallery");
+  gallery.innerHTML = "";
+  gallery.classList.remove("hidden");
+
+  cachedState.playersOrder.forEach(holderId => {
+    const creatorId = cachedState.assignments[holderId];
+    const secret = cachedState.secretCards[creatorId];
+    if (!secret) return;
+    const holderName = cachedState.players[holderId]?.name || "Jugador";
+    const div = document.createElement("div");
+    div.className = "timeline-step";
+    div.innerHTML = `
+      <div class="author">Le tocó a: <strong>${holderName}</strong><br>(Hecho por ${secret.creatorName})</div>
+      <img src="${secret.image}" />
+      <div class="text-entry">"${secret.label}"</div>
+    `;
+    gallery.appendChild(div);
+  });
+});
+
 document.getElementById("btn-force-next").addEventListener("click", async () => {
   cachedState = await apiPost(roomCode, { action: "FORCE_NEXT" });
   lastUpdatedAt = cachedState.updatedAt;
   if (cachedState.status === "reveal") {
     showTVReveal();
+  } else if (cachedState.status === "secret_playing") {
+    showTVSubpanel("tv-secret-active");
+    renderTVSecretPlaying(cachedState);
   } else {
     evaluateTVRoundProgress(cachedState);
   }
 });
 
-// Revelación paso a paso en la TV
+async function resetToLobby() {
+  cachedState = await apiPost(roomCode, { action: "RESET_LOBBY" });
+  lastUpdatedAt = cachedState.updatedAt;
+  showTVSubpanel("tv-lobby");
+  updateTVLobbyPlayers(cachedState);
+}
+
+document.getElementById("btn-back-lobby-1").addEventListener("click", resetToLobby);
+document.getElementById("btn-back-lobby-2").addEventListener("click", resetToLobby);
+
+// Revelación paso a paso en la TV (Juego 1)
 let revealChainIdx = 0;
 let revealStepIdx = 0;
 
 function showTVReveal() {
-  document.getElementById("tv-playing").classList.add("hidden");
-  document.getElementById("tv-reveal").classList.remove("hidden");
+  showTVSubpanel("tv-reveal");
   revealChainIdx = 0;
   revealStepIdx = 0;
+  document.getElementById("btn-back-lobby-1").classList.add("hidden");
   renderRevealStep();
 }
 
@@ -219,6 +327,8 @@ function renderRevealStep() {
     document.getElementById("btn-reveal-step").classList.add("hidden");
     if (revealChainIdx + 1 < cachedState.playersOrder.length) {
       document.getElementById("btn-next-chain").classList.remove("hidden");
+    } else {
+      document.getElementById("btn-back-lobby-1").classList.remove("hidden");
     }
   }
 }
@@ -241,6 +351,7 @@ document.getElementById("btn-next-chain").addEventListener("click", () => {
 // ==========================================
 let currentPhoneRound = 0;
 let currentChainOwnerId = null;
+let currentGameMode = "desvirtuada";
 let renderedTurnKey = "";
 
 document.getElementById("btn-join-phone").addEventListener("click", async () => {
@@ -275,7 +386,10 @@ async function pollPhoneState() {
 }
 
 function handlePhoneStateUpdate(state) {
+  currentGameMode = state.mode || "desvirtuada";
+
   if (state.status === "lobby") {
+    renderedTurnKey = "";
     setPhonePanel("phone-wait");
     document.getElementById("phone-wait-msg").textContent = "¡Ya estás adentro! Mirá la tele para empezar.";
     return;
@@ -287,6 +401,52 @@ function handlePhoneStateUpdate(state) {
     return;
   }
 
+  // JUEGO 2: Fase de crear Número o Personaje secreto
+  if (state.status === "creating_secret") {
+    if (state.secretCards?.[playerId] !== undefined) {
+      setPhonePanel("phone-wait");
+      document.getElementById("phone-wait-msg").textContent = "✅ ¡Enviado! Esperando al resto de la familia...";
+      return;
+    }
+
+    const turnKey = `secret_create_${state.mode}`;
+    if (renderedTurnKey === turnKey) return;
+    renderedTurnKey = turnKey;
+
+    setPhonePanel("phone-draw");
+    document.getElementById("phone-secret-input-box").classList.remove("hidden");
+    const secretInput = document.getElementById("phone-secret-text");
+    secretInput.value = "";
+
+    if (state.mode === "numero") {
+      document.getElementById("phone-draw-label").textContent = "Escribí un NÚMERO y dibujalo:";
+      document.getElementById("phone-draw-prompt").textContent = "Ej: 25, 1986, 100...";
+      secretInput.placeholder = "Escribí el número acá...";
+    } else {
+      document.getElementById("phone-draw-label").textContent = "Escribí un PERSONAJE y dibujalo:";
+      document.getElementById("phone-draw-prompt").textContent = "Ej: Messi, Papá Noel, El Chavo...";
+      secretInput.placeholder = "Escribí el nombre del personaje...";
+    }
+    clearCanvas();
+    return;
+  }
+
+  // JUEGO 2: Fase de jugar con el personaje/número asignado
+  if (state.status === "secret_playing") {
+    const assignedCreatorId = state.assignments?.[playerId];
+    const secret = state.secretCards?.[assignedCreatorId];
+    if (!secret) return;
+
+    setPhonePanel("phone-secret-card");
+    document.getElementById("phone-assigned-header").textContent =
+      state.mode === "numero" ? "Tu NÚMERO asignado es:" : "Tu PERSONAJE asignado es:";
+    // Siempre mostramos la frase/número escrito debajo del dibujo por si el dibujo no se entiende
+    document.getElementById("phone-assigned-label").textContent = secret.label;
+    document.getElementById("phone-assigned-img").src = secret.image;
+    return;
+  }
+
+  // JUEGO 1: Dibuja y Desvirtúa
   if (state.status === "playing") {
     const order = state.playersOrder;
     const myIdx = order.indexOf(playerId);
@@ -303,7 +463,6 @@ function handlePhoneStateUpdate(state) {
       return;
     }
 
-    // Evitar borrar el canvas mientras el jugador está dibujando
     const turnKey = `${state.round}_${currentChainOwnerId}`;
     if (renderedTurnKey === turnKey) return;
     renderedTurnKey = turnKey;
@@ -311,6 +470,8 @@ function handlePhoneStateUpdate(state) {
     const prevStep = chain[state.round - 1];
     if (state.round % 2 === 1) {
       setPhonePanel("phone-draw");
+      document.getElementById("phone-secret-input-box").classList.add("hidden");
+      document.getElementById("phone-draw-label").textContent = "Dibujá esto:";
       document.getElementById("phone-draw-prompt").textContent = prevStep.content;
       clearCanvas();
     } else {
@@ -327,7 +488,7 @@ function setPhonePanel(panelId) {
 }
 
 // ==========================================
-// CANVAS TÁCTIL Y ENVÍO
+// CANVAS TÁCTIL, TODA LA GAMA DE COLORES Y ENVÍO
 // ==========================================
 const canvas = document.getElementById("draw-canvas");
 const ctx = canvas.getContext("2d");
@@ -360,8 +521,9 @@ canvas.addEventListener("pointerdown", e => {
 canvas.addEventListener("pointermove", e => {
   if (!drawing) return;
   const pos = getPos(e);
-  ctx.lineWidth = 5;
+  ctx.lineWidth = Number(document.getElementById("brush-size").value) || 6;
   ctx.lineCap = "round";
+  ctx.lineJoin = "round";
   ctx.strokeStyle = currentColor;
   ctx.lineTo(pos.x, pos.y);
   ctx.stroke();
@@ -369,29 +531,71 @@ canvas.addEventListener("pointermove", e => {
 
 window.addEventListener("pointerup", () => { drawing = false; });
 
+// Botones de color rápido
 document.querySelectorAll(".color-btn").forEach(btn => {
   btn.addEventListener("click", () => {
     document.querySelectorAll(".color-btn").forEach(b => b.classList.remove("active"));
     btn.classList.add("active");
     currentColor = btn.dataset.color;
+    document.getElementById("full-color-picker").value = currentColor;
   });
+});
+
+// Selector de toda la gama de colores
+document.getElementById("full-color-picker").addEventListener("input", e => {
+  document.querySelectorAll(".color-btn").forEach(b => b.classList.remove("active"));
+  currentColor = e.target.value;
 });
 
 document.getElementById("btn-clear-canvas").addEventListener("click", clearCanvas);
 
+// Enviar dibujo (sirve tanto para Dibuja y Desvirtúa como para Número/Personaje)
 document.getElementById("btn-submit-drawing").addEventListener("click", async () => {
-  const dataUrl = canvas.toDataURL("image/jpeg", 0.6);
+  const dataUrl = getCompressedDrawingDataUrl();
+
+  if (currentGameMode !== "desvirtuada") {
+    const label = document.getElementById("phone-secret-text").value.trim();
+    if (!label) {
+      return alert(currentGameMode === "numero" ? "Escribí primero el número." : "Escribí primero el nombre del personaje.");
+    }
+    setPhonePanel("phone-wait");
+    document.getElementById("phone-wait-msg").textContent = "Enviando dibujo...";
+
+    try {
+      const state = await apiPost(roomCode, {
+        action: "SUBMIT_SECRET",
+        mode: currentGameMode,
+        playerId,
+        label,
+        image: dataUrl
+      });
+      lastUpdatedAt = state.updatedAt;
+      handlePhoneStateUpdate(state);
+    } catch (err) {
+      alert("Error al enviar: " + err.message);
+      setPhonePanel("phone-draw");
+    }
+    return;
+  }
+
+  // Modo Dibuja y Desvirtúa
   setPhonePanel("phone-wait");
   document.getElementById("phone-wait-msg").textContent = "Enviando dibujo...";
 
-  const state = await apiPost(roomCode, {
-    action: "SUBMIT_STEP",
-    chainOwnerId: currentChainOwnerId,
-    round: currentPhoneRound,
-    stepData: { type: "image", authorName: playerName, content: dataUrl }
-  });
-  lastUpdatedAt = state.updatedAt;
-  handlePhoneStateUpdate(state);
+  try {
+    const state = await apiPost(roomCode, {
+      action: "SUBMIT_STEP",
+      mode: "desvirtuada",
+      chainOwnerId: currentChainOwnerId,
+      round: currentPhoneRound,
+      stepData: { type: "image", authorName: playerName, content: dataUrl }
+    });
+    lastUpdatedAt = state.updatedAt;
+    handlePhoneStateUpdate(state);
+  } catch (err) {
+    alert("Error al enviar el dibujo: " + err.message);
+    setPhonePanel("phone-draw");
+  }
 });
 
 document.getElementById("btn-submit-guess").addEventListener("click", async () => {
@@ -400,12 +604,18 @@ document.getElementById("btn-submit-guess").addEventListener("click", async () =
   setPhonePanel("phone-wait");
   document.getElementById("phone-wait-msg").textContent = "Enviando respuesta...";
 
-  const state = await apiPost(roomCode, {
-    action: "SUBMIT_STEP",
-    chainOwnerId: currentChainOwnerId,
-    round: currentPhoneRound,
-    stepData: { type: "text", authorName: playerName, content: guess }
-  });
-  lastUpdatedAt = state.updatedAt;
-  handlePhoneStateUpdate(state);
+  try {
+    const state = await apiPost(roomCode, {
+      action: "SUBMIT_STEP",
+      mode: "desvirtuada",
+      chainOwnerId: currentChainOwnerId,
+      round: currentPhoneRound,
+      stepData: { type: "text", authorName: playerName, content: guess }
+    });
+    lastUpdatedAt = state.updatedAt;
+    handlePhoneStateUpdate(state);
+  } catch (err) {
+    alert("Error al enviar la respuesta: " + err.message);
+    setPhonePanel("phone-guess");
+  }
 });
