@@ -8,97 +8,71 @@
 </head>
 <body>
 
-  <!-- 1. PANTALLA DE SELECCIÓN DE ROL -->
+  <!-- 1. PANTALLA INICIAL (Solo se ve en celulares; la TV entra directo a la sala) -->
   <section id="view-home" class="view active">
     <h1>🎄 Juegos de Navidad</h1>
-    <p class="subtitle">Elegí cómo vas a usar este dispositivo:</p>
+    <p class="subtitle">Ingresá el código que aparece en la tele:</p>
     <div class="role-buttons">
-      <button id="btn-create-tv" class="btn primary big">📺 Abrir en la TELE (Anfitrión)</button>
-      <div class="divider">o</div>
       <div class="join-box">
         <input type="text" id="input-room-code" placeholder="CÓDIGO (4 letras)" maxlength="4" />
         <input type="text" id="input-player-name" placeholder="Tu nombre" maxlength="15" />
-        <button id="btn-join-phone" class="btn secondary big">📱 Entrar con el CELULAR</button>
+        <button id="btn-join-phone" class="btn secondary big">📱 Entrar a la Sala</button>
       </div>
+      <button id="btn-create-tv" class="btn small" style="margin-top:16px;">📺 Abrir modo Televisor aquí</button>
     </div>
   </section>
 
-  <!-- 2. VISTA DE TELEVISOR -->
+  <!-- 2. VISTA DE TELEVISOR (100% PASIVA - SE CONTROLA DESDE EL CELULAR VIP) -->
   <section id="view-tv" class="view">
     <header class="tv-header">
       <div class="room-badge">SALA: <strong id="tv-room-code">----</strong></div>
-      <div id="tv-status-text">Iniciando sala...</div>
+      <div id="tv-mode-badge" class="mode-badge">✏️ Dibuja y Desvirtúa</div>
     </header>
 
-    <!-- Lobby TV -->
+    <!-- TV: Lobby -->
     <div id="tv-lobby" class="tv-panel">
-      <div class="mode-selector-bar">
-        <label for="tv-game-mode">🎮 Elegí el juego:</label>
-        <select id="tv-game-mode">
-          <option value="desvirtuada">✏️ Dibuja y Desvirtúa (Teléfono descompuesto)</option>
-          <option value="quien_personaje">🎭 ¿Quién Soy? — Con Personajes</option>
-          <option value="quien_numero">🔢 ¿Qué Número Soy? — Con Números</option>
-        </select>
-      </div>
-
-      <div class="lobby-grid">
+      <div class="lobby-grid-2col">
         <div class="qr-card">
           <div id="qrcode"></div>
-          <p>Escaneá con la cámara o entrá con el código</p>
+          <p class="qr-help">Escaneá con la cámara del celular o entrá a <strong id="tv-url-display"></strong></p>
         </div>
 
         <div class="players-card">
           <h2>Jugadores conectados (<span id="player-count">0</span>)</h2>
           <ul id="tv-player-list"></ul>
-          <button id="btn-start-game" class="btn primary big" disabled>¡Empezar Partida!</button>
-        </div>
-
-        <div class="prompts-card" id="tv-prompts-panel">
-          <h2>📝 Frases para Dibujar</h2>
-          <div class="add-prompt-form">
-            <select id="new-prompt-cat">
-              <option value="cristiana">Navidad Cristiana</option>
-              <option value="comida">Comidas Navideñas</option>
-              <option value="general">Navidad General</option>
-            </select>
-            <input type="text" id="new-prompt-text" placeholder="Ej: El abuelo cortando el pan dulce..." />
-            <button id="btn-add-prompt" class="btn secondary">+ Agregar frase</button>
-          </div>
-          <p class="hint">Frases guardadas: <strong id="prompt-total-count">0</strong></p>
-          <ul id="custom-prompts-list"></ul>
+          <p class="vip-hint" id="tv-vip-hint">El primer jugador en entrar tendrá el control remoto en su celular 👑</p>
         </div>
       </div>
     </div>
 
-    <!-- Progreso de Ronda TV -->
+    <!-- TV: Progreso de Ronda -->
     <div id="tv-playing" class="tv-panel hidden">
       <h2 id="tv-round-title">Ronda 1</h2>
       <p class="subtitle" id="tv-round-subtitle">Mirá tu celular y seguí las instrucciones</p>
       <div id="tv-progress-grid" class="progress-grid"></div>
-      <button id="btn-force-next" class="btn secondary">Forzar Siguiente Paso ⏭️</button>
     </div>
 
-    <!-- Revelación Final: Dibuja y Desvirtúa -->
+    <!-- TV: Revelación Dibuja y Desvirtúa -->
     <div id="tv-reveal" class="tv-panel hidden">
       <h2 id="reveal-owner-title">Cadena de...</h2>
       <div id="reveal-timeline" class="timeline"></div>
-      <div class="reveal-controls">
-        <button id="btn-reveal-step" class="btn primary big">Mostrar Siguiente Paso ➡️</button>
-        <button id="btn-next-chain" class="btn secondary big hidden">Siguiente Historia 📖</button>
-        <button id="btn-back-lobby-1" class="btn small hidden">Volver al Lobby 🔄</button>
+    </div>
+
+    <!-- TV: Adivinar el Personaje Dibujado (Uno por uno en pantalla gigante) -->
+    <div id="tv-char-guess" class="tv-panel hidden">
+      <h2 id="tv-char-counter">Personaje 1 de X</h2>
+      <p class="subtitle">¿Quién o qué personaje dibujó <strong id="tv-char-author">...</strong>?</p>
+      <div class="big-showcase-card">
+        <img id="tv-char-image" alt="Personaje dibujado" />
+        <div id="tv-char-answer" class="big-revealed-answer hidden">...</div>
       </div>
     </div>
 
-    <!-- Pantalla Final en TV: ¿Quién Soy? / ¿Qué Número Soy? -->
-    <div id="tv-secret-active" class="tv-panel hidden">
-      <h2 id="tv-secret-heading">🎭 ¡Hagan preguntas por turnos para adivinar!</h2>
-      <p class="subtitle">Cada uno ve en su celular los personajes/números de los demás (menos el suyo). Cuando todos adivinen, revelen la pantalla.</p>
-      <div id="tv-secret-players" class="progress-grid"></div>
-      <div class="reveal-controls">
-        <button id="btn-reveal-all-secrets" class="btn primary big">👀 Revelar Todos en la Tele</button>
-        <button id="btn-back-lobby-2" class="btn secondary big">Volver al Lobby 🔄</button>
-      </div>
-      <div id="tv-secret-gallery" class="timeline hidden"></div>
+    <!-- TV: Juego del Número en la Frente -->
+    <div id="tv-number-active" class="tv-panel hidden">
+      <h2>🔢 ¡Celulares a la frente!</h2>
+      <p class="subtitle">Cada jugador tiene un número oculto asignado por otro familiar. Ponete el celular en la frente, tocá la pantalla para revelarlo sin mirar y hacé preguntas por turnos.</p>
+      <div id="tv-number-players" class="progress-grid"></div>
     </div>
   </section>
 
@@ -109,16 +83,16 @@
       <p class="big-msg" id="phone-wait-msg">Conectando con la tele...</p>
     </div>
 
-    <!-- Mando: Dibujar (Usado en ambos juegos) -->
+    <!-- Mando: Dibujar (Usado en Dibuja y Desvirtúa + Adivinar Personaje) -->
     <div id="phone-draw" class="phone-panel full-canvas-panel hidden">
-      <div class="prompt-banner" id="phone-draw-banner">
+      <div class="prompt-banner">
         <span id="phone-draw-label">Dibujá esto:</span>
         <strong id="phone-draw-prompt">...</strong>
       </div>
 
-      <!-- Input corto para Personaje o Número -->
+      <!-- Input corto solo para modo "Personaje Libre" -->
       <div id="phone-secret-input-box" class="secret-input-box hidden">
-        <input type="text" id="phone-secret-text" placeholder="Ej: Messi" maxlength="25" />
+        <input type="text" id="phone-secret-text" placeholder="Escribí el personaje (ej: Messi)..." maxlength="30" />
       </div>
 
       <div class="canvas-wrapper">
@@ -135,12 +109,13 @@
         <button class="color-btn" data-color="#1d4ed8" style="background:#1d4ed8"></button>
         <button class="color-btn" data-color="#eab308" style="background:#eab308"></button>
         <input type="range" id="brush-size" min="2" max="18" value="6" title="Grosor" />
-        <button id="btn-clear-canvas" class="btn small">🗑️</button>
+        <button id="btn-undo-stroke" class="btn small" title="Deshacer último trazo">↩️</button>
+        <button id="btn-clear-canvas" class="btn small" title="Borrar todo">🗑️</button>
       </div>
-      <button id="btn-submit-drawing" class="btn primary big">Enviar ✅</button>
+      <button id="btn-submit-drawing" class="btn primary big">Enviar Dibujo ✅</button>
     </div>
 
-    <!-- Mando: Adivinar qué es el dibujo (Juego 1) -->
+    <!-- Mando: Adivinar qué es el dibujo (Dibuja y Desvirtúa) -->
     <div id="phone-guess" class="phone-panel hidden">
       <p class="prompt-banner">¿Qué dibujó tu familiar?</p>
       <img id="phone-incoming-img" alt="Dibujo a adivinar" />
@@ -148,13 +123,64 @@
       <button id="btn-submit-guess" class="btn primary big">Enviar Frase ✅</button>
     </div>
 
-    <!-- Mando: Ver qué le tocó a los DEMÁS (Juego 2: ¿Quién Soy?) -->
-    <div id="phone-secret-card" class="phone-panel hidden">
+    <!-- Mando: Escribir un Número para otro jugador -->
+    <div id="phone-number-write" class="phone-panel hidden">
       <div class="prompt-banner">
-        <span>🙈 ¡El tuyo es secreto!</span>
-        <strong>Esto le tocó a los demás:</strong>
+        <span>🔢 Número secreto</span>
+        <strong>Escribí un número para que adivine otro familiar</strong>
       </div>
-      <div id="phone-others-list" class="others-cards-grid"></div>
+      <input type="number" id="phone-number-input" placeholder="Ej: 25, 1986, 7..." class="big-number-input" />
+      <button id="btn-submit-number" class="btn primary big">Enviar Número ✅</button>
+    </div>
+
+    <!-- Mando: Pantalla en la Frente (Oculta hasta tocarla) -->
+    <div id="phone-forehead" class="phone-panel hidden">
+      <div id="forehead-cover" class="forehead-shield locked">
+        <div id="forehead-locked-content">
+          <div class="forehead-icon">🙈📱</div>
+          <h2>¡NO MIRES!</h2>
+          <p>Apoyá el celular en tu frente mirando hacia los demás y recién ahí <strong>tocá la pantalla</strong>.</p>
+        </div>
+        <div id="forehead-revealed-content" class="hidden">
+          <span class="forehead-tag">TU NÚMERO ES:</span>
+          <div id="forehead-number-display">00</div>
+          <span class="forehead-sub">(Tocá de nuevo para volver a ocultar)</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- BARRA DE CONTROL REMOTO VIP (Solo visible en el celular del Anfitrión 👑) -->
+    <div id="vip-remote-bar" class="vip-remote hidden">
+      <div class="vip-title">👑 Control Remoto de la Tele</div>
+
+      <!-- Controles VIP en Lobby -->
+      <div id="vip-lobby-controls">
+        <select id="vip-game-mode">
+          <option value="desvirtuada">✏️ Dibuja y Desvirtúa</option>
+          <option value="char_free">🎭 Adivinar Personaje (Libre)</option>
+          <option value="char_prompt">🎲 Adivinar Personaje (Con Consigna)</option>
+          <option value="number_forehead">🔢 Adivinar Número (En la frente)</option>
+        </select>
+
+        <!-- Agregar consignas rápidas desde el celular -->
+        <div id="vip-add-box" class="vip-add-row">
+          <input type="text" id="vip-new-item-input" placeholder="Sumar frase o personaje..." />
+          <button id="vip-btn-add-item" class="btn secondary">+</button>
+        </div>
+
+        <button id="vip-btn-start" class="btn primary big" disabled>¡Empezar Partida! ▶️</button>
+      </div>
+
+      <!-- Controles VIP durante partida -->
+      <div id="vip-playing-controls" class="hidden">
+        <button id="vip-btn-force-next" class="btn secondary big">Forzar Siguiente Paso ⏭️</button>
+      </div>
+
+      <!-- Controles VIP durante revelación en TV -->
+      <div id="vip-reveal-controls" class="hidden">
+        <button id="vip-btn-reveal-next" class="btn primary big">Mostrar Siguiente en TV ➡️</button>
+        <button id="vip-btn-reset-lobby" class="btn small" style="width:100%; margin-top:8px;">Volver al Lobby 🔄</button>
+      </div>
     </div>
   </section>
 
