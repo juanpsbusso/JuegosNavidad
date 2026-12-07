@@ -1,20 +1,17 @@
 // 1. BANCO DE PROMPTS INICIALES
 const DEFAULT_PROMPTS = [
-  // Navidad Cristiana
   { cat: "cristiana", text: "Los Tres Reyes Magos siguiendo una estrella fugaz en el desierto" },
   { cat: "cristiana", text: "El Niño Jesús durmiendo en el pesebre rodeado de una vaca y un burro" },
   { cat: "cristiana", text: "El Ángel Gabriel tocando una trompeta gigante en el cielo" },
   { cat: "cristiana", text: "María y José buscando posada golpeando una puerta de madera" },
   { cat: "cristiana", text: "La Estrella de Belén iluminando un establo de noche" },
   { cat: "cristiana", text: "Melchor, Gaspar y Baltasar trayendo cofres con oro, incienso y mirra" },
-  // Comidas Navideñas
   { cat: "comida", text: "Una fuente gigante de vitel toné decorada con alcaparras" },
   { cat: "comida", text: "Dos familiares peleando por el último pedazo de pan dulce" },
   { cat: "comida", text: "Un lechón asado en la parrilla con una manzana en la boca" },
   { cat: "comida", text: "Una torre de mantecol y turrones derritiéndose por el calor" },
   { cat: "comida", text: "Brindando con sidra mientras el corcho sale volando hacia el techo" },
   { cat: "comida", text: "Una ensalada rusa con demasiada mayonesa" },
-  // Navidad en General
   { cat: "general", text: "Papá Noel transpirando en malla porque en Argentina hace 38 grados" },
   { cat: "general", text: "Un gato tirando al piso el árbol de Navidad lleno de luces" },
   { cat: "general", text: "El tío durmiendo la siesta en una reposera después de comer" },
@@ -30,7 +27,9 @@ let pollInterval = null;
 let lastUpdatedAt = 0;
 let cachedState = null;
 
-// Autocompletar código si entró escaneando el QR
+// Cola de reintento en celular para garantizar que el envío llegue a la instancia de la TV
+let pendingSubmission = null;
+
 const urlParams = new URLSearchParams(window.location.search);
 if (urlParams.get("room")) {
   document.getElementById("input-room-code").value = urlParams.get("room").toUpperCase();
@@ -47,27 +46,25 @@ function generateRoomCode() {
 }
 
 async function apiPost(code, payload) {
-  const res = await fetch(`/api/game?room=${code}`, {
+  const res = await fetch(`/api/game?room=${code}&t=${Date.now()}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload)
   });
   if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`HTTP ${res.status}: ${errText}`);
+    throw new Error(`HTTP ${res.status}`);
   }
   return res.json();
 }
 
-// Comprime el dibujo a 280x280 JPEG 0.5 (~8 KB) para que nunca falle el envío en móviles
 function getCompressedDrawingDataUrl() {
   const offscreen = document.createElement("canvas");
-  offscreen.width = 280;
-  offscreen.height = 280;
+  offscreen.width = 260;
+  offscreen.height = 260;
   const octx = offscreen.getContext("2d");
   octx.fillStyle = "#ffffff";
-  octx.fillRect(0, 0, 280, 280);
-  octx.drawImage(canvas, 0, 0, 280, 280);
+  octx.fillRect(0, 0, 260, 260);
+  octx.drawImage(canvas, 0, 0, 260, 260);
   return offscreen.toDataURL("image/jpeg", 0.5);
 }
 
@@ -96,7 +93,6 @@ document.getElementById("btn-create-tv").addEventListener("click", async () => {
   }
 });
 
-// Cambiar modo de juego desde la TV
 document.getElementById("tv-game-mode").addEventListener("change", async e => {
   const mode = e.target.value;
   document.getElementById("tv-prompts-panel").classList.toggle("hidden", mode !== "desvirtuada");
@@ -108,7 +104,12 @@ document.getElementById("tv-game-mode").addEventListener("change", async e => {
 
 async function pollTVState() {
   try {
-    const res = await fetch(`/api/game?room=${roomCode}`);
+    const res = await fetch(`/api/game?room=${roomCode}&t=${Date.now()}`);
+    if (res.status === 404 && cachedState) {
+      // Si Vercel abrió una instancia nueva, la TV restaura el estado de la sala automáticamente
+      cachedState = await apiPost(roomCode, { action: "SYNC_FROM_TV", state: cachedState });
+      return;
+    }
     if (!res.ok) return;
     const state = await res.json();
     if (state.updatedAt === lastUpdatedAt) return;
@@ -153,7 +154,6 @@ function updateTVLobbyPlayers(state) {
   document.getElementById("btn-start-game").disabled = state.playersOrder.length < 2;
 }
 
-// Gestión de frases en localStorage
 function renderPromptsList() {
   document.getElementById("prompt-total-count").textContent = promptsPool.length;
   const ul = document.getElementById("custom-prompts-list");
@@ -182,7 +182,6 @@ document.getElementById("btn-add-prompt").addEventListener("click", () => {
   renderPromptsList();
 });
 
-// Iniciar Partida (Juego 1 o Juego 2)
 document.getElementById("btn-start-game").addEventListener("click", async () => {
   const mode = document.getElementById("tv-game-mode").value;
   cachedState = await apiPost(roomCode, { action: "START_GAME", mode, prompts: promptsPool });
@@ -218,8 +217,8 @@ function evaluateTVRoundProgress(state) {
 }
 
 function evaluateTVSecretCreation(state) {
-  const label = state.mode === "numero" ? "un número" : "un personaje";
-  document.getElementById("tv-round-title").textContent = `✍️ Escribí y dibujá ${label} secreto`;
+  const label = state.mode === "quien_numero" ? "un número" : "un personaje";
+  document.getElementById("tv-round-title").textContent = `✍️ Escribí y dibujá ${label}`;
 
   const grid = document.getElementById("tv-progress-grid");
   grid.innerHTML = "";
@@ -235,7 +234,7 @@ function evaluateTVSecretCreation(state) {
 
 function renderTVSecretPlaying(state) {
   document.getElementById("tv-secret-heading").textContent =
-    state.mode === "numero" ? "🔢 ¡Adivinen su Número!" : "🎭 ¡Adivinen su Personaje!";
+    state.mode === "quien_numero" ? "🔢 ¿Qué Número Soy? — ¡Hagan preguntas!" : "🎭 ¿Quién Soy? — ¡Hagan preguntas!";
   document.getElementById("tv-secret-gallery").classList.add("hidden");
 
   const grid = document.getElementById("tv-secret-players");
@@ -243,7 +242,7 @@ function renderTVSecretPlaying(state) {
   state.playersOrder.forEach(pid => {
     const card = document.createElement("div");
     card.className = "player-status-card done";
-    card.innerHTML = `<strong>${state.players[pid].name}</strong><br>📱 Tiene su tarjeta secreta`;
+    card.innerHTML = `<strong>${state.players[pid].name}</strong><br>❓ Adivinando...`;
     grid.appendChild(card);
   });
 }
@@ -261,9 +260,9 @@ document.getElementById("btn-reveal-all-secrets").addEventListener("click", () =
     const div = document.createElement("div");
     div.className = "timeline-step";
     div.innerHTML = `
-      <div class="author">Le tocó a: <strong>${holderName}</strong><br>(Hecho por ${secret.creatorName})</div>
-      <img src="${secret.image}" />
+      <div class="author"><strong>${holderName}</strong> era:<br>(Dibujado por ${secret.creatorName})</div>
       <div class="text-entry">"${secret.label}"</div>
+      <img src="${secret.image}" />
     `;
     gallery.appendChild(div);
   });
@@ -347,7 +346,7 @@ document.getElementById("btn-next-chain").addEventListener("click", () => {
 });
 
 // ==========================================
-// MODO CELULAR (CLIENTE)
+// MODO CELULAR (CLIENTE CON REINTENTO GARANTIZADO)
 // ==========================================
 let currentPhoneRound = 0;
 let currentChainOwnerId = null;
@@ -376,11 +375,23 @@ document.getElementById("btn-join-phone").addEventListener("click", async () => 
 
 async function pollPhoneState() {
   try {
-    const res = await fetch(`/api/game?room=${roomCode}`);
+    // Si hay un envío pendiente que aún no aparece confirmado en el servidor, reenviarlo
+    if (pendingSubmission) {
+      const updated = await apiPost(roomCode, pendingSubmission);
+      handlePhoneStateUpdate(updated);
+      return;
+    }
+
+    const res = await fetch(`/api/game?room=${roomCode}&t=${Date.now()}`);
     if (!res.ok) return;
     const state = await res.json();
-    if (state.updatedAt === lastUpdatedAt) return;
-    lastUpdatedAt = state.updatedAt;
+
+    // Asegurar que este jugador siga registrado aunque Vercel haya reiniciado instancia
+    if (!state.players?.[playerId]) {
+      await apiPost(roomCode, { action: "JOIN", playerId, name: playerName });
+      return;
+    }
+
     handlePhoneStateUpdate(state);
   } catch (e) {}
 }
@@ -389,6 +400,7 @@ function handlePhoneStateUpdate(state) {
   currentGameMode = state.mode || "desvirtuada";
 
   if (state.status === "lobby") {
+    pendingSubmission = null;
     renderedTurnKey = "";
     setPhonePanel("phone-wait");
     document.getElementById("phone-wait-msg").textContent = "¡Ya estás adentro! Mirá la tele para empezar.";
@@ -396,18 +408,22 @@ function handlePhoneStateUpdate(state) {
   }
 
   if (state.status === "reveal") {
+    pendingSubmission = null;
     setPhonePanel("phone-wait");
     document.getElementById("phone-wait-msg").textContent = "🎉 ¡Terminamos! Mirá la tele para ver los resultados.";
     return;
   }
 
-  // JUEGO 2: Fase de crear Número o Personaje secreto
+  // JUEGO 2: Fase de crear Personaje o Número
   if (state.status === "creating_secret") {
     if (state.secretCards?.[playerId] !== undefined) {
+      pendingSubmission = null; // Confirmado en servidor
       setPhonePanel("phone-wait");
-      document.getElementById("phone-wait-msg").textContent = "✅ ¡Enviado! Esperando al resto de la familia...";
+      document.getElementById("phone-wait-msg").textContent = "✅ ¡Recibido en la tele! Esperando al resto...";
       return;
     }
+
+    if (pendingSubmission) return; // Sigue reintentando envío
 
     const turnKey = `secret_create_${state.mode}`;
     if (renderedTurnKey === turnKey) return;
@@ -418,31 +434,46 @@ function handlePhoneStateUpdate(state) {
     const secretInput = document.getElementById("phone-secret-text");
     secretInput.value = "";
 
-    if (state.mode === "numero") {
+    if (state.mode === "quien_numero") {
       document.getElementById("phone-draw-label").textContent = "Escribí un NÚMERO y dibujalo:";
-      document.getElementById("phone-draw-prompt").textContent = "Ej: 25, 1986, 100...";
-      secretInput.placeholder = "Escribí el número acá...";
+      document.getElementById("phone-draw-prompt").textContent = "Ej: 7, 25, 1986...";
+      secretInput.placeholder = "Escribí el número...";
     } else {
       document.getElementById("phone-draw-label").textContent = "Escribí un PERSONAJE y dibujalo:";
       document.getElementById("phone-draw-prompt").textContent = "Ej: Messi, Papá Noel, El Chavo...";
-      secretInput.placeholder = "Escribí el nombre del personaje...";
+      secretInput.placeholder = "Escribí el personaje...";
     }
     clearCanvas();
     return;
   }
 
-  // JUEGO 2: Fase de jugar con el personaje/número asignado
+  // JUEGO 2: Fase de jugar ¿Quién Soy? (Ver las tarjetas de todos MENOS la propia)
   if (state.status === "secret_playing") {
-    const assignedCreatorId = state.assignments?.[playerId];
-    const secret = state.secretCards?.[assignedCreatorId];
-    if (!secret) return;
-
+    pendingSubmission = null;
     setPhonePanel("phone-secret-card");
-    document.getElementById("phone-assigned-header").textContent =
-      state.mode === "numero" ? "Tu NÚMERO asignado es:" : "Tu PERSONAJE asignado es:";
-    // Siempre mostramos la frase/número escrito debajo del dibujo por si el dibujo no se entiende
-    document.getElementById("phone-assigned-label").textContent = secret.label;
-    document.getElementById("phone-assigned-img").src = secret.image;
+
+    const listEl = document.getElementById("phone-others-list");
+    const renderKey = `secret_list_${state.playersOrder.join("_")}`;
+    if (renderedTurnKey === renderKey) return;
+    renderedTurnKey = renderKey;
+
+    listEl.innerHTML = "";
+    state.playersOrder.forEach(otherId => {
+      if (otherId === playerId) return; // Ocultar mi propio personaje para poder adivinarlo
+      const otherName = state.players[otherId]?.name || "Familiar";
+      const assignedCreatorId = state.assignments?.[otherId];
+      const secret = state.secretCards?.[assignedCreatorId];
+      if (!secret) return;
+
+      const card = document.createElement("div");
+      card.className = "other-player-card";
+      card.innerHTML = `
+        <div class="who-is">A <strong>${otherName}</strong> le tocó:</div>
+        <div class="secret-label">${secret.label}</div>
+        <img src="${secret.image}" alt="${secret.label}" />
+      `;
+      listEl.appendChild(card);
+    });
     return;
   }
 
@@ -458,10 +489,13 @@ function handlePhoneStateUpdate(state) {
     const alreadySubmitted = chain?.[state.round] !== undefined;
 
     if (alreadySubmitted) {
+      pendingSubmission = null; // Confirmado en servidor
       setPhonePanel("phone-wait");
-      document.getElementById("phone-wait-msg").textContent = "✅ ¡Enviado! Esperando al resto de la familia...";
+      document.getElementById("phone-wait-msg").textContent = "✅ ¡Recibido en la tele! Esperando al resto...";
       return;
     }
+
+    if (pendingSubmission) return; // Sigue reintentando envío
 
     const turnKey = `${state.round}_${currentChainOwnerId}`;
     if (renderedTurnKey === turnKey) return;
@@ -488,7 +522,7 @@ function setPhonePanel(panelId) {
 }
 
 // ==========================================
-// CANVAS TÁCTIL, TODA LA GAMA DE COLORES Y ENVÍO
+// CANVAS TÁCTIL, TODA LA GAMA Y ENVÍO SEGURO
 // ==========================================
 const canvas = document.getElementById("draw-canvas");
 const ctx = canvas.getContext("2d");
@@ -531,7 +565,6 @@ canvas.addEventListener("pointermove", e => {
 
 window.addEventListener("pointerup", () => { drawing = false; });
 
-// Botones de color rápido
 document.querySelectorAll(".color-btn").forEach(btn => {
   btn.addEventListener("click", () => {
     document.querySelectorAll(".color-btn").forEach(b => b.classList.remove("active"));
@@ -541,7 +574,6 @@ document.querySelectorAll(".color-btn").forEach(btn => {
   });
 });
 
-// Selector de toda la gama de colores
 document.getElementById("full-color-picker").addEventListener("input", e => {
   document.querySelectorAll(".color-btn").forEach(b => b.classList.remove("active"));
   currentColor = e.target.value;
@@ -549,73 +581,66 @@ document.getElementById("full-color-picker").addEventListener("input", e => {
 
 document.getElementById("btn-clear-canvas").addEventListener("click", clearCanvas);
 
-// Enviar dibujo (sirve tanto para Dibuja y Desvirtúa como para Número/Personaje)
 document.getElementById("btn-submit-drawing").addEventListener("click", async () => {
   const dataUrl = getCompressedDrawingDataUrl();
 
   if (currentGameMode !== "desvirtuada") {
     const label = document.getElementById("phone-secret-text").value.trim();
     if (!label) {
-      return alert(currentGameMode === "numero" ? "Escribí primero el número." : "Escribí primero el nombre del personaje.");
+      return alert(currentGameMode === "quien_numero" ? "Escribí primero el número." : "Escribí primero el personaje.");
     }
+
+    pendingSubmission = {
+      action: "SUBMIT_SECRET",
+      mode: currentGameMode,
+      playerId,
+      label,
+      image: dataUrl
+    };
     setPhonePanel("phone-wait");
-    document.getElementById("phone-wait-msg").textContent = "Enviando dibujo...";
+    document.getElementById("phone-wait-msg").textContent = "⏳ Enviando dibujo a la tele...";
 
     try {
-      const state = await apiPost(roomCode, {
-        action: "SUBMIT_SECRET",
-        mode: currentGameMode,
-        playerId,
-        label,
-        image: dataUrl
-      });
-      lastUpdatedAt = state.updatedAt;
+      const state = await apiPost(roomCode, pendingSubmission);
       handlePhoneStateUpdate(state);
     } catch (err) {
-      alert("Error al enviar: " + err.message);
-      setPhonePanel("phone-draw");
+      // Si falló este intento, pollPhoneState lo reenviará automáticamente en 1.2s
     }
     return;
   }
 
-  // Modo Dibuja y Desvirtúa
+  pendingSubmission = {
+    action: "SUBMIT_STEP",
+    mode: "desvirtuada",
+    chainOwnerId: currentChainOwnerId,
+    round: currentPhoneRound,
+    stepData: { type: "image", authorName: playerName, content: dataUrl }
+  };
   setPhonePanel("phone-wait");
-  document.getElementById("phone-wait-msg").textContent = "Enviando dibujo...";
+  document.getElementById("phone-wait-msg").textContent = "⏳ Enviando dibujo a la tele...";
 
   try {
-    const state = await apiPost(roomCode, {
-      action: "SUBMIT_STEP",
-      mode: "desvirtuada",
-      chainOwnerId: currentChainOwnerId,
-      round: currentPhoneRound,
-      stepData: { type: "image", authorName: playerName, content: dataUrl }
-    });
-    lastUpdatedAt = state.updatedAt;
+    const state = await apiPost(roomCode, pendingSubmission);
     handlePhoneStateUpdate(state);
-  } catch (err) {
-    alert("Error al enviar el dibujo: " + err.message);
-    setPhonePanel("phone-draw");
-  }
+  } catch (err) {}
 });
 
 document.getElementById("btn-submit-guess").addEventListener("click", async () => {
   const guess = document.getElementById("phone-guess-input").value.trim();
   if (!guess) return alert("Escribí qué creés que es el dibujo.");
+
+  pendingSubmission = {
+    action: "SUBMIT_STEP",
+    mode: "desvirtuada",
+    chainOwnerId: currentChainOwnerId,
+    round: currentPhoneRound,
+    stepData: { type: "text", authorName: playerName, content: guess }
+  };
   setPhonePanel("phone-wait");
-  document.getElementById("phone-wait-msg").textContent = "Enviando respuesta...";
+  document.getElementById("phone-wait-msg").textContent = "⏳ Enviando respuesta a la tele...";
 
   try {
-    const state = await apiPost(roomCode, {
-      action: "SUBMIT_STEP",
-      mode: "desvirtuada",
-      chainOwnerId: currentChainOwnerId,
-      round: currentPhoneRound,
-      stepData: { type: "text", authorName: playerName, content: guess }
-    });
-    lastUpdatedAt = state.updatedAt;
+    const state = await apiPost(roomCode, pendingSubmission);
     handlePhoneStateUpdate(state);
-  } catch (err) {
-    alert("Error al enviar la respuesta: " + err.message);
-    setPhonePanel("phone-guess");
-  }
+  } catch (err) {}
 });
