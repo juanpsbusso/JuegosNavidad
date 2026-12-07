@@ -1,17 +1,15 @@
-// 1. BANCO DE PROMPTS INICIALES
+// 1. BANCOS INICIALES (Frases y Personajes)
 const DEFAULT_PROMPTS = [
   { cat: "cristiana", text: "Los Tres Reyes Magos siguiendo una estrella fugaz en el desierto" },
   { cat: "cristiana", text: "El Niño Jesús durmiendo en el pesebre rodeado de una vaca y un burro" },
   { cat: "cristiana", text: "El Ángel Gabriel tocando una trompeta gigante en el cielo" },
   { cat: "cristiana", text: "María y José buscando posada golpeando una puerta de madera" },
   { cat: "cristiana", text: "La Estrella de Belén iluminando un establo de noche" },
-  { cat: "cristiana", text: "Melchor, Gaspar y Baltasar trayendo cofres con oro, incienso y mirra" },
   { cat: "comida", text: "Una fuente gigante de vitel toné decorada con alcaparras" },
   { cat: "comida", text: "Dos familiares peleando por el último pedazo de pan dulce" },
   { cat: "comida", text: "Un lechón asado en la parrilla con una manzana en la boca" },
   { cat: "comida", text: "Una torre de mantecol y turrones derritiéndose por el calor" },
   { cat: "comida", text: "Brindando con sidra mientras el corcho sale volando hacia el techo" },
-  { cat: "comida", text: "Una ensalada rusa con demasiada mayonesa" },
   { cat: "general", text: "Papá Noel transpirando en malla porque en Argentina hace 38 grados" },
   { cat: "general", text: "Un gato tirando al piso el árbol de Navidad lleno de luces" },
   { cat: "general", text: "El tío durmiendo la siesta en una reposera después de comer" },
@@ -19,16 +17,30 @@ const DEFAULT_PROMPTS = [
   { cat: "general", text: "Abriendo un regalo gigante que adentro tiene un par de medias" }
 ];
 
+const DEFAULT_CHARACTERS = [
+  "Papá Noel", "Lionel Messi", "El Chavo del 8", "Homero Simpson",
+  "Gokú", "Darth Vader", "Harry Potter", "Shrek", "Diego Maradona",
+  "Batman", "El Grinch", "Mafalda", "Charly García", "Spider-Man",
+  "Un Rey Mago", "Bob Esponja", "Piñón Fijo", "La Mona Jiménez"
+];
+
 let promptsPool = JSON.parse(localStorage.getItem("navidad_prompts")) || [...DEFAULT_PROMPTS];
+let charactersPool = JSON.parse(localStorage.getItem("navidad_chars")) || [...DEFAULT_CHARACTERS];
+
 let roomCode = null;
 let playerId = null;
 let playerName = null;
 let pollInterval = null;
 let lastUpdatedAt = 0;
 let cachedState = null;
-
-// Cola de reintento en celular para garantizar que el envío llegue a la instancia de la TV
 let pendingSubmission = null;
+
+const MODE_LABELS = {
+  desvirtuada: "✏️ Dibuja y Desvirtúa",
+  char_free: "🎭 Adivinar Personaje (Libre)",
+  char_prompt: "🎲 Adivinar Personaje (Con Consigna)",
+  number_forehead: "🔢 Adivinar Número (En la frente)"
+};
 
 const urlParams = new URLSearchParams(window.location.search);
 if (urlParams.get("room")) {
@@ -51,9 +63,7 @@ async function apiPost(code, payload) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload)
   });
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status}`);
-  }
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
 
@@ -69,44 +79,40 @@ function getCompressedDrawingDataUrl() {
 }
 
 // ==========================================
-// MODO TELEVISOR (ANFITRIÓN)
+// INICIO AUTOMÁTICO EN TV (0 CLICS)
 // ==========================================
-document.getElementById("btn-create-tv").addEventListener("click", async () => {
+async function startTVMode() {
   roomCode = generateRoomCode();
   showView("view-tv");
   document.getElementById("tv-room-code").textContent = roomCode;
-  renderPromptsList();
-
-  const initialMode = document.getElementById("tv-game-mode").value;
+  document.getElementById("tv-url-display").textContent = window.location.host;
 
   try {
-    cachedState = await apiPost(roomCode, { action: "CREATE_ROOM", mode: initialMode });
-    document.getElementById("tv-status-text").textContent = "Sala lista - Esperando celulares";
-
+    cachedState = await apiPost(roomCode, { action: "CREATE_ROOM", mode: "desvirtuada" });
     const joinUrl = `${window.location.origin}${window.location.pathname}?room=${roomCode}`;
-    const qrContainer = document.getElementById("qrcode");
-    qrContainer.innerHTML = `<img src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(joinUrl)}" alt="QR Sala ${roomCode}" style="border-radius:12px; display:block; margin:0 auto;" />`;
+    document.getElementById("qrcode").innerHTML =
+      `<img src="https://api.qrserver.com/v1/create-qr-code/?size=230x230&data=${encodeURIComponent(joinUrl)}" alt="QR" style="border-radius:14px; display:block; margin:0 auto;" />`;
 
     pollInterval = setInterval(pollTVState, 1200);
   } catch (err) {
-    alert("No se pudo crear la sala: " + err.message);
+    alert("Error iniciando sala en TV: " + err.message);
   }
-});
+}
 
-document.getElementById("tv-game-mode").addEventListener("change", async e => {
-  const mode = e.target.value;
-  document.getElementById("tv-prompts-panel").classList.toggle("hidden", mode !== "desvirtuada");
-  if (roomCode) {
-    cachedState = await apiPost(roomCode, { action: "SET_MODE", mode });
-    lastUpdatedAt = cachedState.updatedAt;
-  }
-});
+document.getElementById("btn-create-tv").addEventListener("click", startTVMode);
 
+// Si no trae ?room= en la URL y la pantalla es grande (Smart TV / PC), arranca directo en modo TV
+if (!urlParams.get("room") && (urlParams.get("tv") === "1" || window.innerWidth >= 900)) {
+  startTVMode();
+}
+
+// ==========================================
+// BUCLE DE ACTUALIZACIÓN DE LA TV (PASIVA)
+// ==========================================
 async function pollTVState() {
   try {
     const res = await fetch(`/api/game?room=${roomCode}&t=${Date.now()}`);
     if (res.status === 404 && cachedState) {
-      // Si Vercel abrió una instancia nueva, la TV restaura el estado de la sala automáticamente
       cachedState = await apiPost(roomCode, { action: "SYNC_FROM_TV", state: cachedState });
       return;
     }
@@ -116,28 +122,35 @@ async function pollTVState() {
     lastUpdatedAt = state.updatedAt;
     cachedState = state;
 
+    document.getElementById("tv-mode-badge").textContent = MODE_LABELS[state.mode] || "";
+
     if (state.status === "lobby") {
       showTVSubpanel("tv-lobby");
       updateTVLobbyPlayers(state);
     } else if (state.status === "playing") {
       showTVSubpanel("tv-playing");
       evaluateTVRoundProgress(state);
-    } else if (state.status === "creating_secret") {
+    } else if (state.status === "char_drawing") {
       showTVSubpanel("tv-playing");
-      evaluateTVSecretCreation(state);
+      evaluateTVCharDrawing(state);
+    } else if (state.status === "number_writing") {
+      showTVSubpanel("tv-playing");
+      evaluateTVNumberWriting(state);
     } else if (state.status === "reveal") {
-      if (document.getElementById("tv-reveal").classList.contains("hidden")) {
-        showTVReveal();
-      }
-    } else if (state.status === "secret_playing") {
-      showTVSubpanel("tv-secret-active");
-      renderTVSecretPlaying(state);
+      showTVSubpanel("tv-reveal");
+      renderTVDesvirtuadaReveal(state);
+    } else if (state.status === "char_guessing") {
+      showTVSubpanel("tv-char-guess");
+      renderTVCharGuessing(state);
+    } else if (state.status === "number_forehead_active") {
+      showTVSubpanel("tv-number-active");
+      renderTVNumberForehead(state);
     }
   } catch (e) {}
 }
 
 function showTVSubpanel(panelId) {
-  ["tv-lobby", "tv-playing", "tv-reveal", "tv-secret-active"].forEach(id => {
+  ["tv-lobby", "tv-playing", "tv-reveal", "tv-char-guess", "tv-number-active"].forEach(id => {
     document.getElementById(id).classList.toggle("hidden", id !== panelId);
   });
 }
@@ -146,54 +159,13 @@ function updateTVLobbyPlayers(state) {
   const list = document.getElementById("tv-player-list");
   list.innerHTML = "";
   state.playersOrder.forEach(pid => {
+    const isHost = pid === state.hostId;
     const li = document.createElement("li");
-    li.textContent = `🎅 ${state.players[pid].name}`;
+    li.textContent = `${isHost ? "👑" : "🎅"} ${state.players[pid].name}`;
     list.appendChild(li);
   });
   document.getElementById("player-count").textContent = state.playersOrder.length;
-  document.getElementById("btn-start-game").disabled = state.playersOrder.length < 2;
 }
-
-function renderPromptsList() {
-  document.getElementById("prompt-total-count").textContent = promptsPool.length;
-  const ul = document.getElementById("custom-prompts-list");
-  ul.innerHTML = "";
-  promptsPool.slice().reverse().forEach((p, revIdx) => {
-    const realIdx = promptsPool.length - 1 - revIdx;
-    const li = document.createElement("li");
-    li.innerHTML = `[${p.cat.toUpperCase()}] ${p.text} <button onclick="deletePrompt(${realIdx})" style="border:none;background:none;color:#b91c1c;cursor:pointer;font-weight:bold;">✕</button>`;
-    ul.appendChild(li);
-  });
-}
-
-window.deletePrompt = function(idx) {
-  promptsPool.splice(idx, 1);
-  localStorage.setItem("navidad_prompts", JSON.stringify(promptsPool));
-  renderPromptsList();
-};
-
-document.getElementById("btn-add-prompt").addEventListener("click", () => {
-  const cat = document.getElementById("new-prompt-cat").value;
-  const text = document.getElementById("new-prompt-text").value.trim();
-  if (!text) return;
-  promptsPool.push({ cat, text });
-  localStorage.setItem("navidad_prompts", JSON.stringify(promptsPool));
-  document.getElementById("new-prompt-text").value = "";
-  renderPromptsList();
-});
-
-document.getElementById("btn-start-game").addEventListener("click", async () => {
-  const mode = document.getElementById("tv-game-mode").value;
-  cachedState = await apiPost(roomCode, { action: "START_GAME", mode, prompts: promptsPool });
-  lastUpdatedAt = cachedState.updatedAt;
-
-  showTVSubpanel("tv-playing");
-  if (mode === "desvirtuada") {
-    evaluateTVRoundProgress(cachedState);
-  } else {
-    evaluateTVSecretCreation(cachedState);
-  }
-});
 
 function evaluateTVRoundProgress(state) {
   const totalPlayers = state.playersOrder.length;
@@ -203,7 +175,6 @@ function evaluateTVRoundProgress(state) {
 
   const grid = document.getElementById("tv-progress-grid");
   grid.innerHTML = "";
-
   state.playersOrder.forEach((pid, idx) => {
     const chainOwnerIdx = (idx - (state.round - 1) + totalPlayers) % totalPlayers;
     const chainOwnerId = state.playersOrder[chainOwnerIdx];
@@ -216,103 +187,43 @@ function evaluateTVRoundProgress(state) {
   });
 }
 
-function evaluateTVSecretCreation(state) {
-  const label = state.mode === "quien_numero" ? "un número" : "un personaje";
-  document.getElementById("tv-round-title").textContent = `✍️ Escribí y dibujá ${label}`;
-
+function evaluateTVCharDrawing(state) {
+  document.getElementById("tv-round-title").textContent = "🎨 Dibujando su personaje...";
   const grid = document.getElementById("tv-progress-grid");
   grid.innerHTML = "";
-
   state.playersOrder.forEach(pid => {
-    const done = state.secretCards?.[pid] !== undefined;
+    const done = state.charSubmissions?.[pid] !== undefined;
     const card = document.createElement("div");
     card.className = `player-status-card ${done ? "done" : ""}`;
-    card.innerHTML = `<strong>${state.players[pid].name}</strong><br>${done ? "✅ Enviado" : "🎨 Dibujando..."}`;
+    card.innerHTML = `<strong>${state.players[pid].name}</strong><br>${done ? "✅ Enviado" : "✏️ Dibujando..."}`;
     grid.appendChild(card);
   });
 }
 
-function renderTVSecretPlaying(state) {
-  document.getElementById("tv-secret-heading").textContent =
-    state.mode === "quien_numero" ? "🔢 ¿Qué Número Soy? — ¡Hagan preguntas!" : "🎭 ¿Quién Soy? — ¡Hagan preguntas!";
-  document.getElementById("tv-secret-gallery").classList.add("hidden");
-
-  const grid = document.getElementById("tv-secret-players");
+function evaluateTVNumberWriting(state) {
+  document.getElementById("tv-round-title").textContent = "🔢 Escribiendo un número secreto para otro...";
+  const grid = document.getElementById("tv-progress-grid");
   grid.innerHTML = "";
   state.playersOrder.forEach(pid => {
+    const done = state.numberSubmissions?.[pid] !== undefined;
     const card = document.createElement("div");
-    card.className = "player-status-card done";
-    card.innerHTML = `<strong>${state.players[pid].name}</strong><br>❓ Adivinando...`;
+    card.className = `player-status-card ${done ? "done" : ""}`;
+    card.innerHTML = `<strong>${state.players[pid].name}</strong><br>${done ? "✅ Enviado" : "✍️ Escribiendo..."}`;
     grid.appendChild(card);
   });
 }
 
-document.getElementById("btn-reveal-all-secrets").addEventListener("click", () => {
-  const gallery = document.getElementById("tv-secret-gallery");
-  gallery.innerHTML = "";
-  gallery.classList.remove("hidden");
-
-  cachedState.playersOrder.forEach(holderId => {
-    const creatorId = cachedState.assignments[holderId];
-    const secret = cachedState.secretCards[creatorId];
-    if (!secret) return;
-    const holderName = cachedState.players[holderId]?.name || "Jugador";
-    const div = document.createElement("div");
-    div.className = "timeline-step";
-    div.innerHTML = `
-      <div class="author"><strong>${holderName}</strong> era:<br>(Dibujado por ${secret.creatorName})</div>
-      <div class="text-entry">"${secret.label}"</div>
-      <img src="${secret.image}" />
-    `;
-    gallery.appendChild(div);
-  });
-});
-
-document.getElementById("btn-force-next").addEventListener("click", async () => {
-  cachedState = await apiPost(roomCode, { action: "FORCE_NEXT" });
-  lastUpdatedAt = cachedState.updatedAt;
-  if (cachedState.status === "reveal") {
-    showTVReveal();
-  } else if (cachedState.status === "secret_playing") {
-    showTVSubpanel("tv-secret-active");
-    renderTVSecretPlaying(cachedState);
-  } else {
-    evaluateTVRoundProgress(cachedState);
-  }
-});
-
-async function resetToLobby() {
-  cachedState = await apiPost(roomCode, { action: "RESET_LOBBY" });
-  lastUpdatedAt = cachedState.updatedAt;
-  showTVSubpanel("tv-lobby");
-  updateTVLobbyPlayers(cachedState);
-}
-
-document.getElementById("btn-back-lobby-1").addEventListener("click", resetToLobby);
-document.getElementById("btn-back-lobby-2").addEventListener("click", resetToLobby);
-
-// Revelación paso a paso en la TV (Juego 1)
-let revealChainIdx = 0;
-let revealStepIdx = 0;
-
-function showTVReveal() {
-  showTVSubpanel("tv-reveal");
-  revealChainIdx = 0;
-  revealStepIdx = 0;
-  document.getElementById("btn-back-lobby-1").classList.add("hidden");
-  renderRevealStep();
-}
-
-function renderRevealStep() {
-  const ownerId = cachedState.playersOrder[revealChainIdx];
-  const ownerName = cachedState.players[ownerId].name;
-  document.getElementById("reveal-owner-title").textContent = `Historia #${revealChainIdx + 1} (Empezó con ${ownerName})`;
+function renderTVDesvirtuadaReveal(state) {
+  const ownerId = state.playersOrder[state.revealIndex];
+  const ownerName = state.players[ownerId]?.name || "";
+  document.getElementById("reveal-owner-title").textContent =
+    `Historia #${state.revealIndex + 1} (Empezó con ${ownerName})`;
 
   const timeline = document.getElementById("reveal-timeline");
-  if (revealStepIdx === 0) timeline.innerHTML = "";
-
-  const stepData = cachedState.chains[ownerId][revealStepIdx];
-  if (stepData) {
+  timeline.innerHTML = "";
+  for (let s = 0; s <= state.revealStep; s++) {
+    const stepData = state.chains[ownerId]?.[s];
+    if (!stepData) continue;
     const div = document.createElement("div");
     div.className = "timeline-step";
     div.innerHTML = `<div class="author">${stepData.authorName}</div>` +
@@ -321,37 +232,42 @@ function renderRevealStep() {
         : `<img src="${stepData.content}" />`);
     timeline.appendChild(div);
   }
-
-  if (revealStepIdx >= cachedState.playersOrder.length) {
-    document.getElementById("btn-reveal-step").classList.add("hidden");
-    if (revealChainIdx + 1 < cachedState.playersOrder.length) {
-      document.getElementById("btn-next-chain").classList.remove("hidden");
-    } else {
-      document.getElementById("btn-back-lobby-1").classList.remove("hidden");
-    }
-  }
 }
 
-document.getElementById("btn-reveal-step").addEventListener("click", () => {
-  revealStepIdx++;
-  renderRevealStep();
-});
+function renderTVCharGuessing(state) {
+  const keys = Object.keys(state.charSubmissions || {});
+  if (keys.length === 0) return;
+  const idx = Math.min(state.revealIndex, keys.length - 1);
+  const item = state.charSubmissions[keys[idx]];
 
-document.getElementById("btn-next-chain").addEventListener("click", () => {
-  revealChainIdx++;
-  revealStepIdx = 0;
-  document.getElementById("btn-next-chain").classList.add("hidden");
-  document.getElementById("btn-reveal-step").classList.remove("hidden");
-  renderRevealStep();
-});
+  document.getElementById("tv-char-counter").textContent = `Dibujo ${idx + 1} de ${keys.length}`;
+  document.getElementById("tv-char-author").textContent = item.creatorName;
+  document.getElementById("tv-char-image").src = item.image;
+
+  const ansEl = document.getElementById("tv-char-answer");
+  ansEl.textContent = item.prompt;
+  ansEl.classList.toggle("hidden", !state.revealAnswerShown);
+}
+
+function renderTVNumberForehead(state) {
+  const grid = document.getElementById("tv-number-players");
+  grid.innerHTML = "";
+  state.playersOrder.forEach(pid => {
+    const card = document.createElement("div");
+    card.className = "player-status-card done";
+    card.innerHTML = `<strong>${state.players[pid].name}</strong><br>📱 Tiene su número asignado`;
+    grid.appendChild(card);
+  });
+}
 
 // ==========================================
-// MODO CELULAR (CLIENTE CON REINTENTO GARANTIZADO)
+// MODO CELULAR + MANDO REMOTO VIP
 // ==========================================
 let currentPhoneRound = 0;
 let currentChainOwnerId = null;
 let currentGameMode = "desvirtuada";
 let renderedTurnKey = "";
+let foreheadRevealed = false;
 
 document.getElementById("btn-join-phone").addEventListener("click", async () => {
   roomCode = document.getElementById("input-room-code").value.trim().toUpperCase();
@@ -375,7 +291,6 @@ document.getElementById("btn-join-phone").addEventListener("click", async () => 
 
 async function pollPhoneState() {
   try {
-    // Si hay un envío pendiente que aún no aparece confirmado en el servidor, reenviarlo
     if (pendingSubmission) {
       const updated = await apiPost(roomCode, pendingSubmission);
       handlePhoneStateUpdate(updated);
@@ -386,7 +301,6 @@ async function pollPhoneState() {
     if (!res.ok) return;
     const state = await res.json();
 
-    // Asegurar que este jugador siga registrado aunque Vercel haya reiniciado instancia
     if (!state.players?.[playerId]) {
       await apiPost(roomCode, { action: "JOIN", playerId, name: playerName });
       return;
@@ -398,82 +312,16 @@ async function pollPhoneState() {
 
 function handlePhoneStateUpdate(state) {
   currentGameMode = state.mode || "desvirtuada";
+  updateVIPRemoteBar(state);
 
   if (state.status === "lobby") {
     pendingSubmission = null;
     renderedTurnKey = "";
     setPhonePanel("phone-wait");
-    document.getElementById("phone-wait-msg").textContent = "¡Ya estás adentro! Mirá la tele para empezar.";
-    return;
-  }
-
-  if (state.status === "reveal") {
-    pendingSubmission = null;
-    setPhonePanel("phone-wait");
-    document.getElementById("phone-wait-msg").textContent = "🎉 ¡Terminamos! Mirá la tele para ver los resultados.";
-    return;
-  }
-
-  // JUEGO 2: Fase de crear Personaje o Número
-  if (state.status === "creating_secret") {
-    if (state.secretCards?.[playerId] !== undefined) {
-      pendingSubmission = null; // Confirmado en servidor
-      setPhonePanel("phone-wait");
-      document.getElementById("phone-wait-msg").textContent = "✅ ¡Recibido en la tele! Esperando al resto...";
-      return;
-    }
-
-    if (pendingSubmission) return; // Sigue reintentando envío
-
-    const turnKey = `secret_create_${state.mode}`;
-    if (renderedTurnKey === turnKey) return;
-    renderedTurnKey = turnKey;
-
-    setPhonePanel("phone-draw");
-    document.getElementById("phone-secret-input-box").classList.remove("hidden");
-    const secretInput = document.getElementById("phone-secret-text");
-    secretInput.value = "";
-
-    if (state.mode === "quien_numero") {
-      document.getElementById("phone-draw-label").textContent = "Escribí un NÚMERO y dibujalo:";
-      document.getElementById("phone-draw-prompt").textContent = "Ej: 7, 25, 1986...";
-      secretInput.placeholder = "Escribí el número...";
-    } else {
-      document.getElementById("phone-draw-label").textContent = "Escribí un PERSONAJE y dibujalo:";
-      document.getElementById("phone-draw-prompt").textContent = "Ej: Messi, Papá Noel, El Chavo...";
-      secretInput.placeholder = "Escribí el personaje...";
-    }
-    clearCanvas();
-    return;
-  }
-
-  // JUEGO 2: Fase de jugar ¿Quién Soy? (Ver las tarjetas de todos MENOS la propia)
-  if (state.status === "secret_playing") {
-    pendingSubmission = null;
-    setPhonePanel("phone-secret-card");
-
-    const listEl = document.getElementById("phone-others-list");
-    const renderKey = `secret_list_${state.playersOrder.join("_")}`;
-    if (renderedTurnKey === renderKey) return;
-    renderedTurnKey = renderKey;
-
-    listEl.innerHTML = "";
-    state.playersOrder.forEach(otherId => {
-      if (otherId === playerId) return; // Ocultar mi propio personaje para poder adivinarlo
-      const otherName = state.players[otherId]?.name || "Familiar";
-      const assignedCreatorId = state.assignments?.[otherId];
-      const secret = state.secretCards?.[assignedCreatorId];
-      if (!secret) return;
-
-      const card = document.createElement("div");
-      card.className = "other-player-card";
-      card.innerHTML = `
-        <div class="who-is">A <strong>${otherName}</strong> le tocó:</div>
-        <div class="secret-label">${secret.label}</div>
-        <img src="${secret.image}" alt="${secret.label}" />
-      `;
-      listEl.appendChild(card);
-    });
+    document.getElementById("phone-wait-msg").textContent =
+      state.hostId === playerId
+        ? "Sos el Anfitrión 👑. Elegí el juego abajo y tocá Empezar."
+        : "¡Ya estás adentro! Esperando que el anfitrión inicie la partida...";
     return;
   }
 
@@ -486,18 +334,15 @@ function handlePhoneStateUpdate(state) {
     currentPhoneRound = state.round;
 
     const chain = state.chains[currentChainOwnerId];
-    const alreadySubmitted = chain?.[state.round] !== undefined;
-
-    if (alreadySubmitted) {
-      pendingSubmission = null; // Confirmado en servidor
+    if (chain?.[state.round] !== undefined) {
+      pendingSubmission = null;
       setPhonePanel("phone-wait");
-      document.getElementById("phone-wait-msg").textContent = "✅ ¡Recibido en la tele! Esperando al resto...";
+      document.getElementById("phone-wait-msg").textContent = "✅ ¡Recibido! Esperando al resto...";
       return;
     }
+    if (pendingSubmission) return;
 
-    if (pendingSubmission) return; // Sigue reintentando envío
-
-    const turnKey = `${state.round}_${currentChainOwnerId}`;
+    const turnKey = `desv_${state.round}_${currentChainOwnerId}`;
     if (renderedTurnKey === turnKey) return;
     renderedTurnKey = turnKey;
 
@@ -513,6 +358,80 @@ function handlePhoneStateUpdate(state) {
       document.getElementById("phone-incoming-img").src = prevStep.content;
       document.getElementById("phone-guess-input").value = "";
     }
+    return;
+  }
+
+  if (state.status === "reveal") {
+    pendingSubmission = null;
+    setPhonePanel("phone-wait");
+    document.getElementById("phone-wait-msg").textContent = "🎉 ¡Mirá la tele para ver cómo se desvirtuaron los dibujos!";
+    return;
+  }
+
+  // JUEGO 2 y 3: Dibujar Personaje (Libre o Con Consigna)
+  if (state.status === "char_drawing") {
+    if (state.charSubmissions?.[playerId] !== undefined) {
+      pendingSubmission = null;
+      setPhonePanel("phone-wait");
+      document.getElementById("phone-wait-msg").textContent = "✅ ¡Dibujo enviado! Esperando al resto...";
+      return;
+    }
+    if (pendingSubmission) return;
+
+    const turnKey = `char_${state.mode}`;
+    if (renderedTurnKey === turnKey) return;
+    renderedTurnKey = turnKey;
+
+    setPhonePanel("phone-draw");
+    clearCanvas();
+
+    if (state.mode === "char_free") {
+      document.getElementById("phone-draw-label").textContent = "Modo Libre:";
+      document.getElementById("phone-draw-prompt").textContent = "Escribí un personaje y dibujalo";
+      document.getElementById("phone-secret-input-box").classList.remove("hidden");
+      document.getElementById("phone-secret-text").value = "";
+    } else {
+      const assigned = state.assignedChars?.[playerId] || "Papá Noel";
+      document.getElementById("phone-draw-label").textContent = "Tu personaje secreto a dibujar es:";
+      document.getElementById("phone-draw-prompt").textContent = assigned;
+      document.getElementById("phone-secret-input-box").classList.add("hidden");
+    }
+    return;
+  }
+
+  if (state.status === "char_guessing") {
+    pendingSubmission = null;
+    setPhonePanel("phone-wait");
+    document.getElementById("phone-wait-msg").textContent = "🎭 ¡Mirá la tele y adiviná qué personaje dibujó cada uno!";
+    return;
+  }
+
+  // JUEGO 4: Escribir Número para otro
+  if (state.status === "number_writing") {
+    if (state.numberSubmissions?.[playerId] !== undefined) {
+      pendingSubmission = null;
+      setPhonePanel("phone-wait");
+      document.getElementById("phone-wait-msg").textContent = "✅ ¡Número enviado! Esperando al resto...";
+      return;
+    }
+    if (pendingSubmission) return;
+
+    const turnKey = "num_write";
+    if (renderedTurnKey === turnKey) return;
+    renderedTurnKey = turnKey;
+
+    setPhonePanel("phone-number-write");
+    document.getElementById("phone-number-input").value = "";
+    return;
+  }
+
+  // JUEGO 4: Celular en la frente (Pantalla bloqueada hasta tocar)
+  if (state.status === "number_forehead_active") {
+    pendingSubmission = null;
+    setPhonePanel("phone-forehead");
+    const myNumber = state.numberAssignments?.[playerId] ?? "?";
+    document.getElementById("forehead-number-display").textContent = myNumber;
+    return;
   }
 }
 
@@ -522,18 +441,141 @@ function setPhonePanel(panelId) {
 }
 
 // ==========================================
-// CANVAS TÁCTIL, TODA LA GAMA Y ENVÍO SEGURO
+// CONTROLES DEL MANDO REMOTO VIP (SOLO HOST)
+// ==========================================
+function updateVIPRemoteBar(state) {
+  const bar = document.getElementById("vip-remote-bar");
+  if (state.hostId !== playerId) {
+    bar.classList.add("hidden");
+    return;
+  }
+  bar.classList.remove("hidden");
+
+  const lobbyDiv = document.getElementById("vip-lobby-controls");
+  const playingDiv = document.getElementById("vip-playing-controls");
+  const revealDiv = document.getElementById("vip-reveal-controls");
+
+  lobbyDiv.classList.toggle("hidden", state.status !== "lobby");
+  playingDiv.classList.toggle("hidden", !["playing", "char_drawing", "number_writing"].includes(state.status));
+  revealDiv.classList.toggle("hidden", !["reveal", "char_guessing", "number_forehead_active"].includes(state.status));
+
+  if (state.status === "lobby") {
+    document.getElementById("vip-game-mode").value = state.mode;
+    document.getElementById("vip-btn-start").disabled = state.playersOrder.length < 2;
+    const addBox = document.getElementById("vip-add-box");
+    addBox.classList.toggle("hidden", !["desvirtuada", "char_prompt"].includes(state.mode));
+    document.getElementById("vip-new-item-input").placeholder =
+      state.mode === "char_prompt" ? "Sumar nuevo personaje..." : "Sumar nueva frase para dibujar...";
+  }
+
+  if (["reveal", "char_guessing", "number_forehead_active"].includes(state.status)) {
+    const nextBtn = document.getElementById("vip-btn-reveal-next");
+    nextBtn.classList.toggle("hidden", state.status === "number_forehead_active");
+    nextBtn.textContent = state.status === "char_guessing" && !state.revealAnswerShown
+      ? "👀 Revelar Nombre en TV"
+      : "Siguiente en TV ➡️";
+  }
+}
+
+document.getElementById("vip-game-mode").addEventListener("change", async e => {
+  await apiPost(roomCode, { action: "SET_MODE", mode: e.target.value });
+});
+
+document.getElementById("vip-btn-add-item").addEventListener("click", () => {
+  const input = document.getElementById("vip-new-item-input");
+  const val = input.value.trim();
+  if (!val) return;
+
+  if (currentGameMode === "char_prompt") {
+    charactersPool.push(val);
+    localStorage.setItem("navidad_chars", JSON.stringify(charactersPool));
+    alert(`Personaje "${val}" agregado.`);
+  } else {
+    promptsPool.push({ cat: "custom", text: val });
+    localStorage.setItem("navidad_prompts", JSON.stringify(promptsPool));
+    alert(`Frase "${val}" agregada.`);
+  }
+  input.value = "";
+});
+
+document.getElementById("vip-btn-start").addEventListener("click", async () => {
+  const mode = document.getElementById("vip-game-mode").value;
+  const state = await apiPost(roomCode, {
+    action: "START_GAME",
+    mode,
+    prompts: promptsPool,
+    characters: charactersPool
+  });
+  handlePhoneStateUpdate(state);
+});
+
+document.getElementById("vip-btn-force-next").addEventListener("click", async () => {
+  const state = await apiPost(roomCode, { action: "FORCE_NEXT" });
+  handlePhoneStateUpdate(state);
+});
+
+document.getElementById("vip-btn-reveal-next").addEventListener("click", async () => {
+  const state = await apiPost(roomCode, { action: "TV_REVEAL_NEXT" });
+  handlePhoneStateUpdate(state);
+});
+
+document.getElementById("vip-btn-reset-lobby").addEventListener("click", async () => {
+  foreheadRevealed = false;
+  updateForeheadUI();
+  const state = await apiPost(roomCode, { action: "RESET_LOBBY" });
+  handlePhoneStateUpdate(state);
+});
+
+// ==========================================
+// INTERACCIÓN PANTALLA EN LA FRENTE
+// ==========================================
+function updateForeheadUI() {
+  const shield = document.getElementById("forehead-cover");
+  const lockedDiv = document.getElementById("forehead-locked-content");
+  const revDiv = document.getElementById("forehead-revealed-content");
+
+  shield.classList.toggle("locked", !foreheadRevealed);
+  shield.classList.toggle("revealed", foreheadRevealed);
+  lockedDiv.classList.toggle("hidden", foreheadRevealed);
+  revDiv.classList.toggle("hidden", !foreheadRevealed);
+}
+
+document.getElementById("forehead-cover").addEventListener("click", () => {
+  foreheadRevealed = !foreheadRevealed;
+  if (foreheadRevealed && navigator.vibrate) {
+    navigator.vibrate(120); // Pequeña vibración de confirmación cuando ya está en la frente
+  }
+  updateForeheadUI();
+});
+
+// ==========================================
+// CANVAS TÁCTIL CON DESHACER ÚLTIMO TRAZO (UNDO)
 // ==========================================
 const canvas = document.getElementById("draw-canvas");
 const ctx = canvas.getContext("2d");
 let drawing = false;
 let currentColor = "#111111";
+let strokeHistory = [];
+
+function saveCanvasSnapshot() {
+  if (strokeHistory.length > 25) strokeHistory.shift();
+  strokeHistory.push(ctx.getImageData(0, 0, canvas.width, canvas.height));
+}
 
 function clearCanvas() {
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
+  strokeHistory = [];
+  saveCanvasSnapshot();
 }
 clearCanvas();
+
+document.getElementById("btn-undo-stroke").addEventListener("click", () => {
+  if (strokeHistory.length <= 1) return;
+  strokeHistory.pop(); // Quitar estado actual
+  const prev = strokeHistory[strokeHistory.length - 1];
+  ctx.putImageData(prev, 0, 0);
+});
 
 function getPos(e) {
   const rect = canvas.getBoundingClientRect();
@@ -563,7 +605,12 @@ canvas.addEventListener("pointermove", e => {
   ctx.stroke();
 });
 
-window.addEventListener("pointerup", () => { drawing = false; });
+window.addEventListener("pointerup", () => {
+  if (drawing) {
+    drawing = false;
+    saveCanvasSnapshot();
+  }
+});
 
 document.querySelectorAll(".color-btn").forEach(btn => {
   btn.addEventListener("click", () => {
@@ -581,48 +628,47 @@ document.getElementById("full-color-picker").addEventListener("input", e => {
 
 document.getElementById("btn-clear-canvas").addEventListener("click", clearCanvas);
 
+// ==========================================
+// ENVÍOS DE JUGADORES (CON REINTENTO SEGURO)
+// ==========================================
 document.getElementById("btn-submit-drawing").addEventListener("click", async () => {
   const dataUrl = getCompressedDrawingDataUrl();
 
-  if (currentGameMode !== "desvirtuada") {
-    const label = document.getElementById("phone-secret-text").value.trim();
-    if (!label) {
-      return alert(currentGameMode === "quien_numero" ? "Escribí primero el número." : "Escribí primero el personaje.");
-    }
+  if (currentGameMode === "char_free" || currentGameMode === "char_prompt") {
+    const promptVal = currentGameMode === "char_free"
+      ? document.getElementById("phone-secret-text").value.trim()
+      : document.getElementById("phone-draw-prompt").textContent.trim();
+
+    if (!promptVal) return alert("Escribí primero el nombre del personaje.");
 
     pendingSubmission = {
-      action: "SUBMIT_SECRET",
-      mode: currentGameMode,
+      action: "SUBMIT_CHARACTER",
       playerId,
-      label,
+      prompt: promptVal,
       image: dataUrl
     };
     setPhonePanel("phone-wait");
-    document.getElementById("phone-wait-msg").textContent = "⏳ Enviando dibujo a la tele...";
-
+    document.getElementById("phone-wait-msg").textContent = "⏳ Enviando personaje a la tele...";
     try {
       const state = await apiPost(roomCode, pendingSubmission);
       handlePhoneStateUpdate(state);
-    } catch (err) {
-      // Si falló este intento, pollPhoneState lo reenviará automáticamente en 1.2s
-    }
+    } catch (e) {}
     return;
   }
 
+  // Dibuja y Desvirtúa
   pendingSubmission = {
     action: "SUBMIT_STEP",
-    mode: "desvirtuada",
     chainOwnerId: currentChainOwnerId,
     round: currentPhoneRound,
     stepData: { type: "image", authorName: playerName, content: dataUrl }
   };
   setPhonePanel("phone-wait");
   document.getElementById("phone-wait-msg").textContent = "⏳ Enviando dibujo a la tele...";
-
   try {
     const state = await apiPost(roomCode, pendingSubmission);
     handlePhoneStateUpdate(state);
-  } catch (err) {}
+  } catch (e) {}
 });
 
 document.getElementById("btn-submit-guess").addEventListener("click", async () => {
@@ -631,16 +677,34 @@ document.getElementById("btn-submit-guess").addEventListener("click", async () =
 
   pendingSubmission = {
     action: "SUBMIT_STEP",
-    mode: "desvirtuada",
     chainOwnerId: currentChainOwnerId,
     round: currentPhoneRound,
     stepData: { type: "text", authorName: playerName, content: guess }
   };
   setPhonePanel("phone-wait");
   document.getElementById("phone-wait-msg").textContent = "⏳ Enviando respuesta a la tele...";
-
   try {
     const state = await apiPost(roomCode, pendingSubmission);
     handlePhoneStateUpdate(state);
-  } catch (err) {}
+  } catch (e) {}
+});
+
+document.getElementById("btn-submit-number").addEventListener("click", async () => {
+  const num = document.getElementById("phone-number-input").value.trim();
+  if (!num) return alert("Escribí un número.");
+
+  foreheadRevealed = false;
+  updateForeheadUI();
+
+  pendingSubmission = {
+    action: "SUBMIT_NUMBER",
+    playerId,
+    numberValue: num
+  };
+  setPhonePanel("phone-wait");
+  document.getElementById("phone-wait-msg").textContent = "⏳ Enviando número secreto...";
+  try {
+    const state = await apiPost(roomCode, pendingSubmission);
+    handlePhoneStateUpdate(state);
+  } catch (e) {}
 });
