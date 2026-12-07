@@ -15,12 +15,12 @@ body {
 .hidden { display: none !important; }
 
 .phone-view {
-  padding: 8px;
+  padding: 8px 8px 180px 8px; /* Espacio inferior para la barra VIP si es anfitrión */
   max-width: 100%;
 }
 
 h1 { font-size: 2.3rem; text-align: center; color: #b91c1c; margin: 10px 0 5px; }
-.subtitle { text-align: center; font-size: 1.15rem; color: #4a5568; margin-bottom: 20px; }
+.subtitle { text-align: center; font-size: 1.2rem; color: #4a5568; margin-bottom: 20px; }
 
 .btn {
   border: none;
@@ -34,48 +34,69 @@ h1 { font-size: 2.3rem; text-align: center; color: #b91c1c; margin: 10px 0 5px; 
 .btn.primary { background: #15803d; color: #fff; }
 .btn.secondary { background: #1d4ed8; color: #fff; }
 .btn.big { font-size: 1.25rem; padding: 14px 20px; width: 100%; }
-.btn.small { padding: 8px 12px; font-size: 1rem; background: #e2e8f0; }
+.btn.small { padding: 8px 12px; font-size: 1rem; background: #e2e8f0; color: #1e293b; }
 
 /* Home */
-.role-buttons { max-width: 440px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
-.divider { text-align: center; font-weight: bold; color: #718096; }
-.join-box { display: flex; flex-direction: column; gap: 12px; background: #fff; padding: 18px; border-radius: 16px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
-input[type="text"], select {
+.role-buttons { max-width: 440px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; text-align: center; }
+.join-box { display: flex; flex-direction: column; gap: 12px; background: #fff; padding: 20px; border-radius: 16px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); }
+input[type="text"], input[type="number"], select {
   font-size: 1.15rem;
   padding: 12px;
   border: 2px solid #cbd5e1;
   border-radius: 10px;
   width: 100%;
 }
-#input-room-code { text-transform: uppercase; text-align: center; letter-spacing: 4px; font-weight: bold; }
+#input-room-code { text-transform: uppercase; text-align: center; letter-spacing: 4px; font-weight: bold; font-size: 1.4rem; }
 
 /* TV */
-.tv-header { display: flex; justify-content: space-between; align-items: center; background: #991b1b; color: white; padding: 14px 22px; border-radius: 16px; margin-bottom: 16px; }
-.room-badge { font-size: 1.8rem; }
-.mode-selector-bar { background: #fff; padding: 14px 20px; border-radius: 14px; margin-bottom: 16px; display: flex; align-items: center; gap: 14px; box-shadow: 0 4px 12px rgba(0,0,0,0.06); }
-.mode-selector-bar label { font-weight: 700; font-size: 1.2rem; white-space: nowrap; }
+.tv-header { display: flex; justify-content: space-between; align-items: center; background: #991b1b; color: white; padding: 16px 26px; border-radius: 16px; margin-bottom: 20px; }
+.room-badge { font-size: 2rem; }
+.mode-badge { font-size: 1.4rem; font-weight: 700; background: rgba(0,0,0,0.25); padding: 8px 16px; border-radius: 12px; }
 
-.lobby-grid { display: grid; grid-template-columns: 1fr 1.2fr 1.5fr; gap: 18px; }
-.qr-card, .players-card, .prompts-card { background: white; padding: 18px; border-radius: 16px; box-shadow: 0 4px 12px rgba(0,0,0,0.06); }
-#tv-player-list { list-style: none; padding: 0; font-size: 1.35rem; }
-#tv-player-list li { padding: 8px 12px; background: #f1f5f9; margin-bottom: 8px; border-radius: 8px; font-weight: 600; }
-
-.add-prompt-form { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
-#custom-prompts-list { max-height: 180px; overflow-y: auto; padding-left: 20px; font-size: 0.95rem; }
+.lobby-grid-2col { display: grid; grid-template-columns: 1fr 1.4fr; gap: 24px; align-items: stretch; }
+.qr-card, .players-card { background: white; padding: 24px; border-radius: 18px; box-shadow: 0 4px 14px rgba(0,0,0,0.06); text-align: center; }
+.qr-help { font-size: 1.15rem; color: #334155; margin-top: 14px; }
+#tv-player-list { list-style: none; padding: 0; font-size: 1.5rem; text-align: left; }
+#tv-player-list li { padding: 10px 16px; background: #f1f5f9; margin-bottom: 10px; border-radius: 10px; font-weight: 700; }
+.vip-hint { font-size: 1.05rem; color: #64748b; margin-top: 16px; }
 
 /* Progress & Reveal TV */
-.progress-grid { display: flex; flex-wrap: wrap; gap: 16px; justify-content: center; margin: 24px 0; }
-.player-status-card { background: white; padding: 18px; border-radius: 14px; font-size: 1.35rem; min-width: 170px; text-align: center; border: 3px solid #cbd5e1; }
+.progress-grid { display: flex; flex-wrap: wrap; gap: 18px; justify-content: center; margin: 28px 0; }
+.player-status-card { background: white; padding: 20px; border-radius: 16px; font-size: 1.45rem; min-width: 190px; text-align: center; border: 3px solid #cbd5e1; }
 .player-status-card.done { border-color: #15803d; background: #dcfce7; }
 
-.timeline { display: flex; flex-wrap: wrap; gap: 18px; padding: 16px 0; justify-content: center; }
-.timeline-step { background: white; padding: 14px; border-radius: 16px; min-width: 240px; max-width: 280px; text-align: center; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+.timeline { display: flex; flex-wrap: wrap; gap: 20px; padding: 16px 0; justify-content: center; }
+.timeline-step { background: white; padding: 16px; border-radius: 16px; min-width: 240px; max-width: 280px; text-align: center; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
 .timeline-step img { width: 100%; border: 2px solid #e2e8f0; border-radius: 8px; }
 .timeline-step .author { font-size: 0.95rem; color: #64748b; margin-bottom: 6px; }
-.timeline-step .text-entry { font-size: 1.35rem; font-weight: bold; color: #0f172a; }
-.reveal-controls { display: flex; gap: 12px; max-width: 600px; margin: 16px auto; }
+.timeline-step .text-entry { font-size: 1.4rem; font-weight: bold; color: #0f172a; }
 
-/* Celular: Maximización de lienzo */
+/* Showcase Personaje en TV */
+.big-showcase-card {
+  max-width: 440px;
+  margin: 0 auto;
+  background: white;
+  padding: 20px;
+  border-radius: 20px;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.12);
+  text-align: center;
+}
+.big-showcase-card img {
+  width: 100%;
+  border-radius: 12px;
+  border: 2px solid #cbd5e1;
+}
+.big-revealed-answer {
+  margin-top: 16px;
+  font-size: 2.2rem;
+  font-weight: 900;
+  color: #15803d;
+  background: #dcfce7;
+  padding: 12px;
+  border-radius: 12px;
+}
+
+/* Celular: Lienzo Maximizado */
 .phone-panel { max-width: 500px; margin: 0 auto; text-align: center; }
 .full-canvas-panel {
   max-width: 100%;
@@ -85,14 +106,14 @@ input[type="text"], select {
 }
 
 .prompt-banner { background: #fef3c7; border: 2px solid #f59e0b; padding: 8px 10px; border-radius: 10px; font-size: 1.05rem; }
-.prompt-banner strong { display: block; font-size: 1.2rem; margin-top: 2px; }
-.secret-input-box input { border-color: #1d4ed8; background: #eff6ff; font-weight: 700; text-align: center; font-size: 1.3rem; }
+.prompt-banner strong { display: block; font-size: 1.25rem; margin-top: 2px; }
+.secret-input-box input { border-color: #1d4ed8; background: #eff6ff; font-weight: 700; text-align: center; font-size: 1.25rem; }
 
 .canvas-wrapper {
   width: 100%;
   aspect-ratio: 1 / 1;
-  max-height: 62vh;
-  max-width: 62vh;
+  max-height: 58vh;
+  max-width: 58vh;
   margin: 0 auto;
   background: white;
   border: 3px solid #334155;
@@ -112,36 +133,22 @@ input[type="text"], select {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   background: #fff;
-  padding: 6px 10px;
+  padding: 6px 8px;
   border-radius: 12px;
   box-shadow: 0 2px 6px rgba(0,0,0,0.06);
 }
 
-.color-picker-label {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 1.2rem;
-  cursor: pointer;
-}
-#full-color-picker {
-  width: 34px;
-  height: 34px;
-  border: none;
-  padding: 0;
-  background: none;
-  cursor: pointer;
-}
-
-.color-btn { width: 30px; height: 30px; border-radius: 50%; border: 2px solid #cbd5e1; flex-shrink: 0; }
+.color-picker-label { display: flex; align-items: center; font-size: 1.15rem; cursor: pointer; }
+#full-color-picker { width: 32px; height: 32px; border: none; padding: 0; background: none; cursor: pointer; }
+.color-btn { width: 28px; height: 28px; border-radius: 50%; border: 2px solid #cbd5e1; flex-shrink: 0; }
 .color-btn.active { border: 3px solid #000; transform: scale(1.15); }
-#brush-size { width: 65px; }
+#brush-size { width: 55px; }
 
 #phone-incoming-img {
   width: 100%;
-  max-width: 360px;
+  max-width: 340px;
   background: white;
   border: 2px solid #cbd5e1;
   border-radius: 12px;
@@ -149,39 +156,61 @@ input[type="text"], select {
   display: block;
 }
 
-/* Tarjetas de los demás jugadores en ¿Quién Soy? */
-.others-cards-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
-  margin-top: 10px;
+/* Número en la Frente */
+.big-number-input {
+  font-size: 2.5rem !important;
+  text-align: center;
+  font-weight: 900;
+  margin: 16px 0;
 }
 
-.other-player-card {
-  background: #fff;
-  border: 2px solid #cbd5e1;
-  border-radius: 12px;
-  padding: 10px;
-  box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+.forehead-shield {
+  min-height: 65vh;
+  border-radius: 24px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 24px;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.2s;
 }
 
-.other-player-card .who-is {
-  font-size: 0.95rem;
-  color: #475569;
-  margin-bottom: 4px;
+.forehead-shield.locked {
+  background: #1e293b;
+  color: #f8fafc;
+  border: 4px dashed #94a3b8;
 }
 
-.other-player-card .secret-label {
-  font-size: 1.3rem;
-  font-weight: 800;
-  color: #b91c1c;
-  margin-bottom: 6px;
+.forehead-shield.revealed {
+  background: #fef08a;
+  color: #0f172a;
+  border: 6px solid #ca8a04;
 }
 
-.other-player-card img {
-  width: 100%;
-  border-radius: 8px;
-  border: 1px solid #e2e8f0;
+.forehead-icon { font-size: 4rem; margin-bottom: 12px; }
+.forehead-tag { font-size: 1.3rem; font-weight: 800; letter-spacing: 2px; color: #854d0e; }
+#forehead-number-display { font-size: 7.5rem; font-weight: 900; line-height: 1.1; margin: 16px 0; }
+.forehead-sub { font-size: 0.95rem; color: #713f12; }
+
+/* Barra Remota VIP fija abajo */
+.vip-remote {
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: #1e293b;
+  color: white;
+  padding: 10px 14px;
+  border-top: 3px solid #f59e0b;
+  z-index: 100;
+  box-shadow: 0 -4px 16px rgba(0,0,0,0.25);
 }
 
+.vip-title { font-size: 0.85rem; font-weight: 800; color: #fbbf24; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 1px; }
+.vip-add-row { display: flex; gap: 6px; margin: 6px 0; }
+.vip-add-row input { padding: 8px; font-size: 1rem; }
+.vip-add-row button { width: 48px; font-size: 1.3rem; }
+#vip-game-mode { padding: 8px; font-size: 1rem; margin-bottom: 4px; }
 .big-msg { font-size: 1.3rem; background: white; padding: 20px; border-radius: 16px; }
